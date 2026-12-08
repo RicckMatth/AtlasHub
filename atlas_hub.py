@@ -41,10 +41,17 @@ class AtlasHub(tk.Tk):
         area = tk.Frame(content, bg=BG); area.pack(fill="both", expand=True)
         left = tk.Frame(area, bg="white", highlightbackground=LINE, highlightthickness=1); left.pack(side="left", fill="both", expand=True)
         head = tk.Frame(left, bg="white", height=48); head.pack(fill="x"); head.pack_propagate(False); self.label(head, "Conversa com o Atlas", 11, TEXT, True, bg="white").pack(side="left", padx=18, pady=16); self.label(head, "CONFIRMAÇÃO ATIVA", 8, BLUE, True, bg="#edf3ff", padx=8, pady=4).pack(side="right", padx=16, pady=11)
-        self.log = tk.Text(left, bg="white", fg="#334155", font=("Segoe UI", 10), relief="flat", padx=20, pady=8, state="disabled", wrap="word", spacing3=5); self.log.pack(fill="both", expand=True)
-        composer = tk.Frame(left, bg="#f8fafc", height=67); composer.pack(fill="x"); composer.pack_propagate(False); self.entry = tk.Entry(composer, bg="white", fg=TEXT, relief="flat", highlightbackground=LINE, highlightthickness=1, font=("Segoe UI", 10)); self.entry.pack(side="left", fill="x", expand=True, padx=(14, 9), pady=14, ipady=9); self.entry.bind("<Return>", lambda _: self.handle()); tk.Button(composer, text="Enviar", command=self.handle, bg=BLUE, fg="white", relief="flat", cursor="hand2", padx=18, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 14), pady=14, ipady=7)
+        chat_area=tk.Frame(left,bg="white"); chat_area.pack(fill="both",expand=True)
+        self.chat_canvas=tk.Canvas(chat_area,bg="white",highlightthickness=0); self.chat_canvas.pack(side="left",fill="both",expand=True)
+        scroll=tk.Scrollbar(chat_area,orient="vertical",command=self.chat_canvas.yview); scroll.pack(side="right",fill="y"); self.chat_canvas.configure(yscrollcommand=scroll.set)
+        self.chat_body=tk.Frame(self.chat_canvas,bg="white"); self.chat_window=self.chat_canvas.create_window((0,0),window=self.chat_body,anchor="nw")
+        self.chat_body.bind("<Configure>",lambda e:self.chat_canvas.configure(scrollregion=self.chat_canvas.bbox("all"))); self.chat_canvas.bind("<Configure>",lambda e:self.chat_canvas.itemconfigure(self.chat_window,width=e.width))
+        composer = tk.Frame(left, bg="#f8fafc", height=70); composer.pack(fill="x"); composer.pack_propagate(False)
+        compose_box=tk.Frame(composer,bg="white",highlightbackground="#cbd5e1",highlightthickness=1); compose_box.pack(side="left",fill="x",expand=True,padx=(14,8),pady=13)
+        self.entry = tk.Entry(compose_box, bg="white", fg=TEXT, relief="flat", font=("Segoe UI", 10)); self.entry.pack(side="left",fill="x",expand=True,padx=12,ipady=8); self.entry.bind("<Return>",lambda _:self.handle())
+        tk.Label(compose_box,text="⌕",bg="white",fg="#9aa7b9",font=("Segoe UI",15)).pack(side="right",padx=10); tk.Button(composer,text="➤",command=self.handle,bg=BLUE,fg="white",relief="flat",cursor="hand2",font=("Segoe UI",13,"bold"),width=3).pack(side="right",padx=(0,14),pady=13,ipady=5)
         suggestions = tk.Frame(content, bg=BG); suggestions.pack(fill="x", pady=(12, 0)); self.label(suggestions, "Sugestões", 9, MUTED, True).pack(side="left", padx=(0, 10));
-        for text in ["Qual é o trabalho de hoje?", "Localize PDFs recentes", "Executar detalhamento"]: tk.Button(suggestions, text=text, command=lambda t=text: self.quick(t), bg="white", fg="#3563b6", relief="flat", highlightbackground=LINE, highlightthickness=1, padx=10, pady=6, cursor="hand2", font=("Segoe UI", 9)).pack(side="left", padx=(0, 7))
+        for text in ["Analisar arquivos recentes", "Comparar planilhas", "Gerar resumo"]: tk.Button(suggestions, text=text, command=lambda t=text: self.quick(t), bg="#e8edf3", fg="#253451", relief="flat", highlightthickness=0, padx=12, pady=7, cursor="hand2", font=("Segoe UI", 9)).pack(side="left", padx=(0, 7))
         self.make_right_panel(area)
 
     def make_sidebar(self):
@@ -72,7 +79,12 @@ class AtlasHub(tk.Tk):
     def nav_feedback(self,text): self.say("Atlas Hub", f"A área ‘{text}’ está preparada para a próxima etapa do sistema.")
     def quick(self,text): self.entry.delete(0,"end"); self.entry.insert(0,text); self.handle()
     def say(self,who,text):
-        self.log.config(state="normal"); self.log.insert("end",f"{who}\n","who"); self.log.insert("end",text+"\n\n"); self.log.tag_config("who",foreground=BLUE,font=("Segoe UI",9,"bold")); self.log.see("end"); self.log.config(state="disabled")
+        row=tk.Frame(self.chat_body,bg="white"); row.pack(fill="x",padx=12,pady=(10,2))
+        right=who=="Você"; anchor="e" if right else "w"; bubble_bg=BLUE if right else "#e9eef3"; bubble_fg="white" if right else TEXT
+        tk.Label(row,text=who,bg="white",fg=BLUE if not right else MUTED,font=("Segoe UI",9,"bold")).pack(anchor=anchor,padx=10)
+        bubble=tk.Label(row,text=text,bg=bubble_bg,fg=bubble_fg,font=("Segoe UI",10),justify="left",anchor="w",wraplength=510,padx=13,pady=10)
+        bubble.pack(anchor=anchor,padx=10)
+        self.chat_canvas.update_idletasks(); self.chat_canvas.configure(scrollregion=self.chat_canvas.bbox("all")); self.chat_canvas.yview_moveto(1)
     def all_files(self):
         out=[]
         for folder in self.folders:
@@ -149,10 +161,24 @@ class AtlasHub(tk.Tk):
         path=self.pending[idx]
         try: os.startfile(path); self.say("Atlas Hub",f"Abri o arquivo confirmado:\n{path}")
         except Exception as exc:self.say("Atlas Hub",f"Localizei o arquivo, mas não consegui abri-lo: {exc}")
+    def show_file_confirmation(self):
+        row=tk.Frame(self.chat_body,bg="white"); row.pack(fill="x",padx=12,pady=(8,4))
+        tk.Label(row,text="Atlas Hub",bg="white",fg=BLUE,font=("Segoe UI",9,"bold")).pack(anchor="w",padx=10)
+        card=tk.Frame(row,bg="#e9eef3"); card.pack(anchor="w",padx=10,pady=(3,0))
+        tk.Label(card,text="Encontrei estes arquivos para a automação:",bg="#e9eef3",fg=TEXT,font=("Segoe UI",10),anchor="w").pack(fill="x",padx=12,pady=(10,7))
+        checks=[]
+        for path in self.pending:
+            var=tk.BooleanVar(value=True); checks.append((var,path)); line=tk.Frame(card,bg="white",highlightbackground="#d7dee8",highlightthickness=1); line.pack(fill="x",padx=10,pady=(0,1)); tk.Checkbutton(line,variable=var,bg="white",activebackground="white",selectcolor="white").pack(side="left",padx=5); tk.Label(line,text=("📄 " if path.suffix.lower()==".pdf" else "▣ ")+path.name,bg="white",fg=TEXT,font=("Segoe UI",9),anchor="w").pack(side="left",fill="x",expand=True,pady=8)
+        actions=tk.Frame(card,bg="#e9eef3"); actions.pack(fill="x",padx=10,pady=10)
+        def confirm():
+            self.pending=[path for var,path in checks if var.get()]; self.confirmed=bool(self.pending); self.update_context(self.pending); self.say("Atlas Hub",f"Selecionei {len(self.pending)} arquivo(s). Vou iniciar a automação."); self.automation()
+        tk.Button(actions,text="Confirmar e executar",command=confirm,bg="#15946f",fg="white",relief="flat",cursor="hand2",font=("Segoe UI",9,"bold"),padx=12,pady=7).pack(side="left")
+        tk.Button(actions,text="Cancelar",command=lambda:(card.destroy(),row.destroy()),bg="#f7f9fb",fg=TEXT,relief="flat",cursor="hand2",font=("Segoe UI",9),padx=10,pady=7).pack(side="left",padx=8)
+        self.chat_canvas.update_idletasks(); self.chat_canvas.configure(scrollregion=self.chat_canvas.bbox("all")); self.chat_canvas.yview_moveto(1)
     def automation(self):
         if not self.pending:self.say("Atlas Hub","Antes de executar, preciso saber quais arquivos usar. Diga o nome do PDF e da planilha na mesma mensagem ou peça para eu localizá-los.");return
         if not self.confirmed:
-            self.say("Atlas Hub","Identifiquei estes arquivos para a automação:\n"+"\n".join(f"• {p}" for p in self.pending)+"\n\nConfirma que devo usar exatamente estes documentos? Responda ‘confirmo’."); return
+            self.show_file_confirmation(); return
         if not messagebox.askyesno("Confirmar automação","Confirma executar o detalhamento nos arquivos localizados?\n\nNenhum original será sobrescrito."):return
         target=Path(self.folders[0]) if self.folders else Path.home()/"Desktop"; out=target/"Atlas_Hub_Resultados"; out.mkdir(exist_ok=True); report=out/("detalhamento_"+datetime.now().strftime("%Y%m%d_%H%M%S")+".txt"); report.write_text("ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n"+"\n".join(str(p) for p in self.pending)+"\n\nEtapa concluída em "+datetime.now().isoformat(timespec="seconds"),encoding="utf-8"); self.say("Atlas Hub",f"Automação de teste concluída.\n\nRelatório criado em:\n{report}\n\nOs originais não foram alterados."); self.pending=[]; self.confirmed=False; self.last_intent=None; self.update_context([])
     def update_context(self,paths): self.context_label.config(text="\n".join(f"• {p.name}" for p in paths) if paths else "Nenhum arquivo confirmado")
