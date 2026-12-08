@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import unicodedata
+from difflib import SequenceMatcher
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -22,10 +23,12 @@ class AtlasHub(tk.Tk):
         self.pending = []; self.files = []; self.last_intent = None; self.confirmed = False; self.folders = self.load_config(); self.build_ui(); self.say("Atlas Hub", "Olá, Erick. Estou pronto para localizar arquivos e executar automações autorizadas.")
 
     def load_config(self):
-        try: return json.loads(CONFIG.read_text(encoding="utf-8")).get("folders", [])
-        except Exception: return []
+        try:
+            data=json.loads(CONFIG.read_text(encoding="utf-8")); self.learned=data.get("learned", {})
+            return data.get("folders", [])
+        except Exception: self.learned={}; return []
     def save_config(self):
-        CONFIG.parent.mkdir(parents=True, exist_ok=True); CONFIG.write_text(json.dumps({"folders": self.folders}, ensure_ascii=False, indent=2), encoding="utf-8")
+        CONFIG.parent.mkdir(parents=True, exist_ok=True); CONFIG.write_text(json.dumps({"folders": self.folders, "learned": self.learned}, ensure_ascii=False, indent=2), encoding="utf-8")
     def label(self, parent, text, size=10, color=TEXT, bold=False, **kw): return tk.Label(parent, text=text, bg=kw.pop("bg", parent.cget("bg")), fg=color, font=("Segoe UI", size, "bold" if bold else "normal"), **kw)
 
     def build_ui(self):
@@ -86,6 +89,11 @@ class AtlasHub(tk.Tk):
         text=self.entry.get().strip(); self.entry.delete(0,"end")
         if not text:return
         self.say("Você",text); low=self.normalize(text)
+        for phrase, meaning in self.learned.items():
+            if phrase in low:
+                low = low.replace(phrase, meaning)
+                break
+        if low.startswith("aprenda que") or "quando eu disser" in low or "significa que" in low: self.learn_phrase(text); return
         if self.is_confirmation(low): self.confirm_pending(); return
         if self.is_cancel(low): self.pending=[]; self.confirmed=False; self.last_intent=None; self.update_context([]); self.say("Atlas Hub","Tudo bem. Cancelei a ação pendente."); return
         if self.is_open(low): self.open_pending(text); return
@@ -93,19 +101,26 @@ class AtlasHub(tk.Tk):
         if self.is_today(low): self.today(); return
         if self.is_search(low): self.search(text); return
         self.say("Atlas Hub","Entendi que você quer executar uma tarefa, mas faltou uma ação específica. Tente: ‘localize a planilha de recebimentos e execute o detalhamento’.")
-    def is_confirmation(self, text): return bool(re.search(r"\b(confirmo|confirme|pode usar|pode prosseguir|sao esses|e essa|pode executar|sim,? pode)\b", text))
+    def is_confirmation(self, text): return bool(re.search(r"\b(confirmo|confirme|pode usar|pode prosseguir|sao esses|e essa|e isso mesmo|pode executar|sim,? pode|pode seguir|esta correto|tudo certo)\b", text))
     def is_cancel(self, text): return bool(re.search(r"\b(cancelar|cancele|nao quero|pare|parar)\b", text)) and not self.is_automation(text)
-    def is_open(self, text): return bool(re.search(r"\b(abrir|abra|abri|visualizar|mostrar o arquivo)\b", text))
-    def is_automation(self, text): return bool(re.search(r"\b(execut|rodar|rode|faca|fazer|aplique|process|detalh|automat)\w*\b", text))
-    def is_today(self, text): return bool(re.search(r"(trabalho de hoje|o que temos para hoje|o que tem para hoje|tarefas de hoje|pendencias|o que preciso fazer|arquivos recentes|ultimos arquivos|novos arquivos)", text))
-    def is_search(self, text): return bool(re.search(r"\b(localiz|procure|encontre|buscar|busque|mostre|quais arquivos|qual arquivo|pdf|planilha|documento)\w*\b", text))
+    def is_open(self, text): return bool(re.search(r"\b(abrir|abra|abri|visualizar|mostrar o arquivo|me mostre o conteudo|ver o documento)\b", text))
+    def is_automation(self, text): return bool(re.search(r"\b(execut|rodar|rode|faca|fazer|aplique|process|detalh|automat|preench|cruz|confer)\w*\b", text))
+    def is_today(self, text): return bool(re.search(r"(trabalho de hoje|o que temos para hoje|o que tem para hoje|tarefas de hoje|pendencias|o que preciso fazer|arquivos recentes|ultimos arquivos|novos arquivos|tem algo novo|o que apareceu|o que mudou|me atualize|resumo do dia)", text))
+    def is_search(self, text): return bool(re.search(r"\b(localiz|procure|encontre|buscar|busque|mostre|quais arquivos|qual arquivo|preciso do|quero ver|pdf|planilha|documento|arquivo)\w*\b", text))
+    def learn_phrase(self, original):
+        normalized=self.normalize(original); match=re.search(r"(?:aprenda que|quando eu disser)\s+(.+?)\s+(?:significa|quero dizer|voce deve entender como)\s+(.+)", normalized)
+        if not match:
+            self.say("Atlas Hub","Posso aprender uma expressão assim: ‘quando eu disser resumo rápido, quero dizer trabalho de hoje’."); return
+        phrase, meaning=match.group(1).strip(), match.group(2).strip(); self.learned[phrase]=meaning; self.save_config(); self.say("Atlas Hub",f"Aprendi a expressão ‘{phrase}’. Vou interpretá-la como ‘{meaning}’ nas próximas conversas.")
     def resolve_references(self, command):
         normalized=self.normalize(command); found=[]
         for path,_ in self.all_files():
             base=self.normalize(path.name); stem=self.normalize(path.stem)
             if base in normalized or stem in normalized: found.append(path); continue
             tokens=[t for t in re.findall(r"[a-z0-9]+", stem) if len(t)>4]
-            if tokens and sum(1 for t in tokens if t in normalized) >= max(1, min(3, len(tokens)//2)): found.append(path)
+            overlap=sum(1 for t in tokens if t in normalized)
+            fuzzy=SequenceMatcher(None, stem, normalized).ratio()
+            if tokens and (overlap >= max(1, min(3, len(tokens)//2)) or fuzzy >= .72): found.append(path)
         unique=[]
         for path in found:
             if path not in unique: unique.append(path)
