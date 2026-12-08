@@ -3,12 +3,8 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
-import sys
-import threading
-import zipfile
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -16,87 +12,109 @@ from tkinter import filedialog, messagebox, ttk
 APP_NAME = "Atlas Hub"
 CONFIG = Path(os.environ.get("APPDATA", Path.home())) / "AtlasHub" / "config.json"
 SUPPORTED = {".xlsx", ".xlsm", ".xls", ".csv", ".pdf", ".txt"}
+BLUE = "#2563eb"; NAVY = "#11213f"; BG = "#f3f6fb"; TEXT = "#14213d"; MUTED = "#718096"; LINE = "#e2e8f0"
 
 
 class AtlasHub(tk.Tk):
     def __init__(self):
-        super().__init__()
-        self.title("Atlas Hub · Assistente de planilhas")
-        self.geometry("1120x720")
-        self.minsize(900, 600)
-        self.configure(bg="#f4f7fb")
-        self.files = []
-        self.pending = []
-        self.load_config(); self.build_ui(); self.say("Atlas Hub", "Olá. Estou pronto para localizar arquivos e executar automações autorizadas.")
+        super().__init__(); self.title("Atlas Hub · Assistente de planilhas"); self.geometry("1220x760"); self.minsize(980, 650); self.configure(bg=BG)
+        self.pending = []; self.files = []; self.folders = self.load_config(); self.build_ui(); self.say("Atlas Hub", "Olá, Erick. Estou pronto para localizar arquivos e executar automações autorizadas.")
 
     def load_config(self):
-        try: self.folders = json.loads(CONFIG.read_text(encoding="utf-8")).get("folders", [])
-        except Exception: self.folders = []
+        try: return json.loads(CONFIG.read_text(encoding="utf-8")).get("folders", [])
+        except Exception: return []
     def save_config(self):
         CONFIG.parent.mkdir(parents=True, exist_ok=True); CONFIG.write_text(json.dumps({"folders": self.folders}, ensure_ascii=False, indent=2), encoding="utf-8")
+    def label(self, parent, text, size=10, color=TEXT, bold=False, **kw): return tk.Label(parent, text=text, bg=kw.pop("bg", parent.cget("bg")), fg=color, font=("Segoe UI", size, "bold" if bold else "normal"), **kw)
 
     def build_ui(self):
-        style = ttk.Style(self); style.theme_use("clam"); style.configure("Treeview", rowheight=32, font=("Segoe UI", 10)); style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
-        self.sidebar = tk.Frame(self, bg="#14213d", width=235); self.sidebar.pack(side="left", fill="y"); self.sidebar.pack_propagate(False)
-        tk.Label(self.sidebar, text="AT", bg="#185adb", fg="white", font=("Segoe UI", 18, "bold"), width=3, height=1).pack(anchor="w", padx=22, pady=(27, 5))
-        tk.Label(self.sidebar, text="Atlas Hub", bg="#14213d", fg="white", font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=22); tk.Label(self.sidebar, text="Assistente local de planilhas", bg="#14213d", fg="#9eadc8", font=("Segoe UI", 9)).pack(anchor="w", padx=22, pady=(0, 28))
-        for label in ["Visão geral", "Arquivos", "Automações", "Revisões", "Histórico"]: tk.Label(self.sidebar, text="  " + label, bg="#213452" if label == "Visão geral" else "#14213d", fg="white" if label == "Visão geral" else "#b9c5da", anchor="w", padx=13, pady=11, font=("Segoe UI", 10, "bold")).pack(fill="x", padx=12, pady=2)
-        tk.Label(self.sidebar, text="PASTAS AUTORIZADAS", bg="#14213d", fg="#7f91b1", font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=22, pady=(24, 7))
-        self.folder_label = tk.Label(self.sidebar, text="Nenhuma pasta configurada", bg="#14213d", fg="#b9c5da", wraplength=190, justify="left", anchor="w", font=("Segoe UI", 9)); self.folder_label.pack(anchor="w", padx=22)
-        tk.Button(self.sidebar, text="+ Adicionar pasta", command=self.add_folder, bg="#2d466d", fg="white", activebackground="#3b5b87", relief="flat", padx=10, pady=8, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=12)
-        self.update_folder_label()
-        main = tk.Frame(self, bg="#f4f7fb"); main.pack(side="left", fill="both", expand=True)
-        header = tk.Frame(main, bg="white", height=68); header.pack(fill="x"); header.pack_propagate(False); tk.Label(header, text="Workspace  /  Assistente", bg="white", fg="#6b7890", font=("Segoe UI", 10)).pack(side="left", padx=28, pady=23); tk.Label(header, text="●  Ambiente local conectado", bg="white", fg="#15816f", font=("Segoe UI", 9, "bold")).pack(side="right", padx=28)
-        body = tk.Frame(main, bg="#f4f7fb"); body.pack(fill="both", expand=True, padx=28, pady=24)
-        tk.Label(body, text="O que você precisa fazer?", bg="#f4f7fb", fg="#14213d", font=("Segoe UI", 25, "bold")).pack(anchor="w"); tk.Label(body, text="Converse com seus arquivos. O Atlas sempre confirma antes de executar.", bg="#f4f7fb", fg="#6b7890", font=("Segoe UI", 11)).pack(anchor="w", pady=(5, 18))
-        chat = tk.Frame(body, bg="white", highlightbackground="#e3e9f1", highlightthickness=1); chat.pack(fill="both", expand=True)
-        self.log = tk.Text(chat, bg="white", fg="#253451", font=("Segoe UI", 10), relief="flat", padx=20, pady=18, state="disabled", wrap="word"); self.log.pack(fill="both", expand=True)
-        bottom = tk.Frame(chat, bg="#f8fafc"); bottom.pack(fill="x", padx=12, pady=12); self.entry = tk.Entry(bottom, bg="white", fg="#253451", relief="flat", font=("Segoe UI", 11)); self.entry.pack(side="left", fill="x", expand=True, ipady=10, padx=(10, 8)); self.entry.bind("<Return>", lambda _: self.handle()); tk.Button(bottom, text="Enviar", command=self.handle, bg="#185adb", fg="white", relief="flat", padx=18, pady=9, font=("Segoe UI", 10, "bold")).pack(side="right")
-        hints = tk.Frame(body, bg="#f4f7fb"); hints.pack(fill="x", pady=(12, 0));
-        for text in ["Qual é o trabalho de hoje?", "Localize meus PDFs recentes", "Execute automação de detalhamento"]: tk.Button(hints, text=text, command=lambda t=text: self.quick(t), bg="white", fg="#3563b6", relief="flat", highlightbackground="#e3e9f1", highlightthickness=1, padx=12, pady=8, font=("Segoe UI", 9)).pack(side="left", padx=(0, 8))
+        self.make_sidebar(); main = tk.Frame(self, bg=BG); main.pack(side="left", fill="both", expand=True)
+        top = tk.Frame(main, bg="white", height=70, highlightbackground=LINE, highlightthickness=1); top.pack(fill="x"); top.pack_propagate(False)
+        self.label(top, "Workspace", 10, MUTED, bg="white").pack(side="left", padx=(30, 6), pady=24); self.label(top, "/", 10, "#c5ceda", bg="white").pack(side="left", padx=2); self.label(top, "Assistente", 10, TEXT, True, bg="white").pack(side="left", padx=6)
+        self.label(top, "●  Ambiente local conectado", 10, "#138a76", True, bg="white").pack(side="right", padx=30)
+        content = tk.Frame(main, bg=BG); content.pack(fill="both", expand=True, padx=28, pady=24)
+        self.label(content, "O que você precisa fazer?", 25, TEXT, True).pack(anchor="w"); self.label(content, "Descreva a tarefa. Eu localizo os documentos, confirmo os arquivos e só então executo.", 10, MUTED).pack(anchor="w", pady=(4, 18))
+        area = tk.Frame(content, bg=BG); area.pack(fill="both", expand=True)
+        left = tk.Frame(area, bg="white", highlightbackground=LINE, highlightthickness=1); left.pack(side="left", fill="both", expand=True)
+        head = tk.Frame(left, bg="white", height=48); head.pack(fill="x"); head.pack_propagate(False); self.label(head, "Conversa com o Atlas", 11, TEXT, True, bg="white").pack(side="left", padx=18, pady=16); self.label(head, "CONFIRMAÇÃO ATIVA", 8, BLUE, True, bg="#edf3ff", padx=8, pady=4).pack(side="right", padx=16, pady=11)
+        self.log = tk.Text(left, bg="white", fg="#334155", font=("Segoe UI", 10), relief="flat", padx=20, pady=8, state="disabled", wrap="word", spacing3=5); self.log.pack(fill="both", expand=True)
+        composer = tk.Frame(left, bg="#f8fafc", height=67); composer.pack(fill="x"); composer.pack_propagate(False); self.entry = tk.Entry(composer, bg="white", fg=TEXT, relief="flat", highlightbackground=LINE, highlightthickness=1, font=("Segoe UI", 10)); self.entry.pack(side="left", fill="x", expand=True, padx=(14, 9), pady=14, ipady=9); self.entry.bind("<Return>", lambda _: self.handle()); tk.Button(composer, text="Enviar", command=self.handle, bg=BLUE, fg="white", relief="flat", cursor="hand2", padx=18, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 14), pady=14, ipady=7)
+        suggestions = tk.Frame(content, bg=BG); suggestions.pack(fill="x", pady=(12, 0)); self.label(suggestions, "Sugestões", 9, MUTED, True).pack(side="left", padx=(0, 10));
+        for text in ["Qual é o trabalho de hoje?", "Localize PDFs recentes", "Executar detalhamento"]: tk.Button(suggestions, text=text, command=lambda t=text: self.quick(t), bg="white", fg="#3563b6", relief="flat", highlightbackground=LINE, highlightthickness=1, padx=10, pady=6, cursor="hand2", font=("Segoe UI", 9)).pack(side="left", padx=(0, 7))
+        self.make_right_panel(area)
+
+    def make_sidebar(self):
+        side = tk.Frame(self, bg=NAVY, width=235); side.pack(side="left", fill="y"); side.pack_propagate(False)
+        tk.Label(side, text="AT", bg=BLUE, fg="white", font=("Segoe UI", 18, "bold"), width=3, height=1).pack(anchor="w", padx=22, pady=(25, 7)); self.label(side, "Atlas Hub", 16, "white", True, bg=NAVY).pack(anchor="w", padx=22); self.label(side, "Assistente local de planilhas", 9, "#9cacC6", bg=NAVY).pack(anchor="w", padx=22, pady=(2, 28))
+        self.nav_buttons=[]
+        for text, icon in [("Visão geral", "⌂"), ("Arquivos", "▦"), ("Automações", "⌁"), ("Revisões", "✓"), ("Histórico", "◷")]:
+            b=tk.Button(side, text=f"  {icon}   {text}", anchor="w", command=lambda t=text:self.nav_feedback(t), bg="#243b62" if text=="Visão geral" else NAVY, fg="white" if text=="Visão geral" else "#b9c6dc", activebackground="#294873", activeforeground="white", relief="flat", padx=12, pady=10, cursor="hand2", font=("Segoe UI", 10, "bold")); b.pack(fill="x", padx=12, pady=2); self.nav_buttons.append(b)
+        self.label(side, "PASTAS AUTORIZADAS", 8, "#8195b7", True, bg=NAVY).pack(anchor="w", padx=22, pady=(27, 7)); self.folder_label=self.label(side, "Nenhuma pasta configurada", 9, "#b9c6dc", bg=NAVY, wraplength=190, justify="left"); self.folder_label.pack(anchor="w", padx=22); tk.Button(side, text="+  Adicionar pasta", command=self.add_folder, bg="#294873", fg="white", activebackground="#355b8e", relief="flat", padx=10, pady=8, cursor="hand2", font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=22, pady=12); self.update_folder_label()
+        bottom=tk.Frame(side,bg=NAVY); bottom.pack(side="bottom",fill="x",pady=18); self.label(bottom,"●  Execução local",9,"#58c5ad",True,bg=NAVY).pack(anchor="w",padx=22); self.label(bottom,"Sem acesso administrativo",8,"#91a2bf",bg=NAVY).pack(anchor="w",padx=22,pady=(3,0))
+
+    def make_right_panel(self, parent):
+        right=tk.Frame(parent,bg=BG,width=280); right.pack(side="right",fill="y",padx=(16,0)); right.pack_propagate(False)
+        card=tk.Frame(right,bg="white",highlightbackground=LINE,highlightthickness=1); card.pack(fill="x"); self.label(card,"Arquivos em contexto",11,TEXT,True,bg="white").pack(anchor="w",padx=16,pady=(15,2)); self.context_label=self.label(card,"Nenhum arquivo confirmado",9,MUTED,bg="white",wraplength=235,justify="left"); self.context_label.pack(anchor="w",padx=16,pady=(3,15))
+        card2=tk.Frame(right,bg="white",highlightbackground=LINE,highlightthickness=1); card2.pack(fill="x",pady=(14,0)); self.label(card2,"Automações disponíveis",11,TEXT,True,bg="white").pack(anchor="w",padx=16,pady=(15,10));
+        for title,desc in [("Detalhamento de documentos","PDF + planilha"),("Conferência de arquivos","Encontrar divergências"),("Resumo do dia","Arquivos recentes")]:
+            row=tk.Frame(card2,bg="white"); row.pack(fill="x",padx=16,pady=5); tk.Label(row,text="●",fg=BLUE,bg="white",font=("Segoe UI",11,"bold")).pack(side="left"); self.label(row,title,9,TEXT,True,bg="white").pack(anchor="w",padx=8); self.label(row,desc,8,MUTED,bg="white").pack(anchor="w",padx=8)
+        self.label(card2,"",8,bg="white").pack(pady=5)
+        card3=tk.Frame(right,bg="#fffaf0",highlightbackground="#f0dfba",highlightthickness=1); card3.pack(fill="x",pady=(14,0)); self.label(card3,"Modo protegido",10,"#96651b",True,bg="#fffaf0").pack(anchor="w",padx=16,pady=(13,3)); self.label(card3,"O Atlas sempre confirma os arquivos e cria resultados separados dos originais.",9,"#9d7a3a",bg="#fffaf0",wraplength=235,justify="left").pack(anchor="w",padx=16,pady=(0,14))
 
     def update_folder_label(self): self.folder_label.config(text="\n".join(self.folders) if self.folders else "Nenhuma pasta configurada")
     def add_folder(self):
-        path = filedialog.askdirectory(title="Escolha uma pasta autorizada")
+        path=filedialog.askdirectory(title="Escolha uma pasta autorizada")
         if path and path not in self.folders: self.folders.append(path); self.save_config(); self.update_folder_label(); self.say("Pasta autorizada", path)
-    def quick(self, text): self.entry.delete(0, "end"); self.entry.insert(0, text); self.handle()
-    def say(self, who, text):
-        self.log.config(state="normal"); self.log.insert("end", f"{who}\n", "who"); self.log.insert("end", text + "\n\n"); self.log.tag_config("who", foreground="#185adb", font=("Segoe UI", 9, "bold")); self.log.see("end"); self.log.config(state="disabled")
-    def handle(self):
-        text = self.entry.get().strip(); self.entry.delete(0, "end")
-        if not text: return
-        self.say("Você", text); low = text.lower()
-        if "trabalho de hoje" in low or "recent" in low or "modificad" in low: self.today()
-        elif any(word in low for word in ["localize", "mostre", "procure", "pdf", "planilha"]): self.search(text)
-        elif "detalhamento" in low or "automação" in low or "automacao" in low: self.automation()
-        else: self.say("Atlas Hub", "Posso localizar arquivos, mostrar o trabalho recente ou iniciar uma automação autorizada. Tente: ‘qual é o trabalho de hoje?’")
+    def nav_feedback(self,text): self.say("Atlas Hub", f"A área ‘{text}’ está preparada para a próxima etapa do sistema.")
+    def quick(self,text): self.entry.delete(0,"end"); self.entry.insert(0,text); self.handle()
+    def say(self,who,text):
+        self.log.config(state="normal"); self.log.insert("end",f"{who}\n","who"); self.log.insert("end",text+"\n\n"); self.log.tag_config("who",foreground=BLUE,font=("Segoe UI",9,"bold")); self.log.see("end"); self.log.config(state="disabled")
     def all_files(self):
-        result=[]
+        out=[]
         for folder in self.folders:
-            for root, _, names in os.walk(folder):
+            for root,_,names in os.walk(folder):
                 for name in names:
-                    path=Path(root)/name
-                    if path.suffix.lower() in SUPPORTED:
-                        try: result.append((path, path.stat()))
+                    p=Path(root)/name
+                    if p.suffix.lower() in SUPPORTED:
+                        try: out.append((p,p.stat()))
                         except OSError: pass
-        return result
+        return out
+    def handle(self):
+        text=self.entry.get().strip(); self.entry.delete(0,"end")
+        if not text:return
+        self.say("Você",text); low=text.lower()
+        if any(x in low for x in ["confirmo","pode usar","são esses","sao esses"]): self.confirm_pending()
+        elif low.startswith("abrir") or "abra " in low: self.open_pending(text)
+        elif "trabalho de hoje" in low or "recent" in low or "modificad" in low: self.today()
+        elif any(x in low for x in ["localize","mostre","procure","pdf","planilha"]): self.search(text)
+        elif any(x in low for x in ["detalhamento","automação","automacao"]): self.automation()
+        else:self.say("Atlas Hub","Posso localizar arquivos, mostrar o trabalho recente ou iniciar uma automação autorizada.")
     def today(self):
-        files=self.all_files(); recent=sorted(files, key=lambda x:x[1].st_mtime, reverse=True)[:10]
-        if not recent: self.say("Atlas Hub", "Não encontrei arquivos nas pastas autorizadas. Adicione uma pasta pela barra lateral."); return
-        lines=[f"Encontrei {len(files)} arquivo(s). Os mais recentes são:"]+[f"• {p.name} — {datetime.fromtimestamp(s.st_mtime).strftime('%d/%m %H:%M')} — {p}" for p,s in recent]; self.say("Atlas Hub", "\n".join(lines)+"\n\nPosso abrir um deles ou iniciar uma automação depois da sua confirmação.")
-    def search(self, command):
-        words=[w for w in re.findall(r"[\wÀ-ÿ]+", command.lower()) if len(w)>3 and w not in {"mostre","localize","procure","planilha","arquivos","recentes"}]; matches=[]
-        for path, stat in self.all_files():
-            score=sum(1 for w in words if w in path.name.lower() or w in str(path).lower())
-            if score or not words: matches.append((score, path, stat))
-        matches=sorted(matches, key=lambda x:(-x[0], -x[2].st_mtime))[:8]; self.pending=[p for _,p,_ in matches]
-        if not matches: self.say("Atlas Hub", "Não localizei arquivos correspondentes nas pastas autorizadas."); return
-        lines=["Localizei estes arquivos. Confirme quais devo usar:"]+[f"{i+1}. {p} ({s.st_size/1024:.1f} KB)" for i,(_,p,s) in enumerate(matches)]; self.say("Atlas Hub", "\n".join(lines)+"\n\nResponda ‘confirmo’ para usar os arquivos listados.")
+        files=self.all_files(); recent=sorted(files,key=lambda x:x[1].st_mtime,reverse=True)[:8]
+        if not recent:self.say("Atlas Hub","Não encontrei arquivos nas pastas autorizadas. Adicione uma pasta pela barra lateral.");return
+        self.files=[p for p,_ in recent]; lines=[f"Encontrei {len(files)} arquivo(s). Mais recentes:"]+[f"{i+1}. {p.name} — {datetime.fromtimestamp(s.st_mtime).strftime('%d/%m %H:%M')}\n   {p}" for i,(p,s) in enumerate(recent)]; self.say("Atlas Hub","\n".join(lines)+"\n\nDiga ‘abrir 1’ ou peça uma automação."); self.update_context(self.files)
+    def search(self,command):
+        words=[w for w in re.findall(r"[\wÀ-ÿ]+",command.lower()) if len(w)>3 and w not in {"mostre","localize","procure","planilha","arquivos","recentes","meus"}]; matches=[]
+        for p,s in self.all_files():
+            score=sum(1 for w in words if w in p.name.lower() or w in str(p).lower())
+            if score or not words:matches.append((score,p,s))
+        matches=sorted(matches,key=lambda x:(-x[0],-x[2].st_mtime))[:8]; self.pending=[p for _,p,_ in matches]; self.files=self.pending[:]; self.update_context(self.pending)
+        if not matches:self.say("Atlas Hub","Não localizei arquivos correspondentes nas pastas autorizadas.");return
+        self.say("Atlas Hub","Localizei estes arquivos:\n"+"\n".join(f"{i+1}. {p}\n   {s.st_size/1024:.1f} KB" for i,(_,p,s) in enumerate(matches))+"\n\nConfirma que devo usar estes arquivos? Responda ‘confirmo’.")
+    def confirm_pending(self):
+        if not self.pending:self.say("Atlas Hub","Não há arquivos aguardando confirmação.");return
+        self.say("Atlas Hub",f"Confirmação registrada para {len(self.pending)} arquivo(s). Agora você pode pedir ‘executar automação de detalhamento’ ou ‘abrir 1’.")
+    def open_pending(self,text):
+        if not self.pending:self.say("Atlas Hub","Não há arquivos em contexto. Primeiro peça para eu localizar um documento.");return
+        m=re.search(r"(\d+)",text); idx=int(m.group(1))-1 if m else 0
+        if idx<0 or idx>=len(self.pending):self.say("Atlas Hub","Esse número não corresponde a um arquivo localizado.");return
+        path=self.pending[idx]
+        try: os.startfile(path); self.say("Atlas Hub",f"Abri o arquivo confirmado:\n{path}")
+        except Exception as exc:self.say("Atlas Hub",f"Localizei o arquivo, mas não consegui abri-lo: {exc}")
     def automation(self):
-        if not self.pending: self.say("Atlas Hub", "Antes de executar, preciso saber quais arquivos usar. Peça para eu localizar o PDF e a planilha."); return
-        if not messagebox.askyesno("Confirmar automação", "Confirma executar a automação de detalhamento nos arquivos localizados?\n\nNenhum original será sobrescrito."): return
-        target=Path(self.folders[0]) if self.folders else Path.home()/"Desktop"; out=target/"Atlas_Hub_Resultados"; out.mkdir(exist_ok=True)
-        report=out/("detalhamento_"+datetime.now().strftime("%Y%m%d_%H%M%S")+".txt"); report.write_text("ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n"+"\n".join(str(p) for p in self.pending)+"\n\nEtapa concluída em "+datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
-        self.say("Atlas Hub", f"Automação concluída em modo de teste.\n\nRelatório criado: {report}\n\nOs arquivos originais não foram alterados."); self.pending=[]
+        if not self.pending:self.say("Atlas Hub","Antes de executar, preciso saber quais arquivos usar. Peça para eu localizar o PDF e a planilha.");return
+        if not messagebox.askyesno("Confirmar automação","Confirma executar o detalhamento nos arquivos localizados?\n\nNenhum original será sobrescrito."):return
+        target=Path(self.folders[0]) if self.folders else Path.home()/"Desktop"; out=target/"Atlas_Hub_Resultados"; out.mkdir(exist_ok=True); report=out/("detalhamento_"+datetime.now().strftime("%Y%m%d_%H%M%S")+".txt"); report.write_text("ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n"+"\n".join(str(p) for p in self.pending)+"\n\nEtapa concluída em "+datetime.now().isoformat(timespec="seconds"),encoding="utf-8"); self.say("Atlas Hub",f"Automação de teste concluída.\n\nRelatório criado em:\n{report}\n\nOs originais não foram alterados."); self.pending=[]; self.update_context([])
+    def update_context(self,paths): self.context_label.config(text="\n".join(f"• {p.name}" for p in paths) if paths else "Nenhum arquivo confirmado")
 
 if __name__ == "__main__": AtlasHub().mainloop()
