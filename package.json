@@ -1,0 +1,9 @@
+{
+  "name": "atlas-hub",
+  "version": "0.2.0",
+  "description": "Atlas Hub desktop spreadsheet assistant",
+  "main": "main.js",
+  "scripts": {"start":"electron .","dist":"electron-builder --win portable"},
+  "devDependencies": {"electron":"^32.2.0","electron-builder":"^25.1.8"},
+  "build": {"appId":"br.detran.atlashub","productName":"Atlas Hub","portable":{"artifactName":"AtlasHub.exe"},"files":["main.js","preload.js","renderer/**/*"]}
+}
