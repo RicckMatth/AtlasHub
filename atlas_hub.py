@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -18,7 +19,7 @@ BLUE = "#2563eb"; NAVY = "#11213f"; BG = "#f3f6fb"; TEXT = "#14213d"; MUTED = "#
 class AtlasHub(tk.Tk):
     def __init__(self):
         super().__init__(); self.title("Atlas Hub · Assistente de planilhas"); self.geometry("1220x760"); self.minsize(980, 650); self.configure(bg=BG)
-        self.pending = []; self.files = []; self.folders = self.load_config(); self.build_ui(); self.say("Atlas Hub", "Olá, Erick. Estou pronto para localizar arquivos e executar automações autorizadas.")
+        self.pending = []; self.files = []; self.last_intent = None; self.confirmed = False; self.folders = self.load_config(); self.build_ui(); self.say("Atlas Hub", "Olá, Erick. Estou pronto para localizar arquivos e executar automações autorizadas.")
 
     def load_config(self):
         try: return json.loads(CONFIG.read_text(encoding="utf-8")).get("folders", [])
@@ -79,31 +80,53 @@ class AtlasHub(tk.Tk):
                         try: out.append((p,p.stat()))
                         except OSError: pass
         return out
+    def normalize(self, text):
+        return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
     def handle(self):
         text=self.entry.get().strip(); self.entry.delete(0,"end")
         if not text:return
-        self.say("Você",text); low=text.lower()
-        if any(x in low for x in ["confirmo","pode usar","são esses","sao esses"]): self.confirm_pending()
-        elif low.startswith("abrir") or "abra " in low: self.open_pending(text)
-        elif "trabalho de hoje" in low or "recent" in low or "modificad" in low: self.today()
-        elif any(x in low for x in ["localize","mostre","procure","pdf","planilha"]): self.search(text)
-        elif any(x in low for x in ["detalhamento","automação","automacao"]): self.automation()
-        else:self.say("Atlas Hub","Posso localizar arquivos, mostrar o trabalho recente ou iniciar uma automação autorizada.")
+        self.say("Você",text); low=self.normalize(text)
+        if self.is_confirmation(low): self.confirm_pending(); return
+        if self.is_cancel(low): self.pending=[]; self.confirmed=False; self.last_intent=None; self.update_context([]); self.say("Atlas Hub","Tudo bem. Cancelei a ação pendente."); return
+        if self.is_open(low): self.open_pending(text); return
+        if self.is_automation(low): self.resolve_references(text); self.last_intent="automation"; self.automation(); return
+        if self.is_today(low): self.today(); return
+        if self.is_search(low): self.search(text); return
+        self.say("Atlas Hub","Entendi que você quer executar uma tarefa, mas faltou uma ação específica. Tente: ‘localize a planilha de recebimentos e execute o detalhamento’.")
+    def is_confirmation(self, text): return bool(re.search(r"\b(confirmo|confirme|pode usar|pode prosseguir|sao esses|e essa|pode executar|sim,? pode)\b", text))
+    def is_cancel(self, text): return bool(re.search(r"\b(cancelar|cancele|nao quero|pare|parar)\b", text)) and not self.is_automation(text)
+    def is_open(self, text): return bool(re.search(r"\b(abrir|abra|abri|visualizar|mostrar o arquivo)\b", text))
+    def is_automation(self, text): return bool(re.search(r"\b(execut|rodar|rode|faca|fazer|aplique|process|detalh|automat)\w*\b", text))
+    def is_today(self, text): return bool(re.search(r"(trabalho de hoje|o que temos para hoje|o que tem para hoje|tarefas de hoje|pendencias|o que preciso fazer|arquivos recentes|ultimos arquivos|novos arquivos)", text))
+    def is_search(self, text): return bool(re.search(r"\b(localiz|procure|encontre|buscar|busque|mostre|quais arquivos|qual arquivo|pdf|planilha|documento)\w*\b", text))
+    def resolve_references(self, command):
+        normalized=self.normalize(command); found=[]
+        for path,_ in self.all_files():
+            base=self.normalize(path.name); stem=self.normalize(path.stem)
+            if base in normalized or stem in normalized: found.append(path); continue
+            tokens=[t for t in re.findall(r"[a-z0-9]+", stem) if len(t)>4]
+            if tokens and sum(1 for t in tokens if t in normalized) >= max(1, min(3, len(tokens)//2)): found.append(path)
+        unique=[]
+        for path in found:
+            if path not in unique: unique.append(path)
+        if unique:
+            self.pending=unique[:8]; self.files=self.pending[:]; self.confirmed=False; self.update_context(self.pending)
     def today(self):
         files=self.all_files(); recent=sorted(files,key=lambda x:x[1].st_mtime,reverse=True)[:8]
         if not recent:self.say("Atlas Hub","Não encontrei arquivos nas pastas autorizadas. Adicione uma pasta pela barra lateral.");return
         self.files=[p for p,_ in recent]; lines=[f"Encontrei {len(files)} arquivo(s). Mais recentes:"]+[f"{i+1}. {p.name} — {datetime.fromtimestamp(s.st_mtime).strftime('%d/%m %H:%M')}\n   {p}" for i,(p,s) in enumerate(recent)]; self.say("Atlas Hub","\n".join(lines)+"\n\nDiga ‘abrir 1’ ou peça uma automação."); self.update_context(self.files)
     def search(self,command):
-        words=[w for w in re.findall(r"[\wÀ-ÿ]+",command.lower()) if len(w)>3 and w not in {"mostre","localize","procure","planilha","arquivos","recentes","meus"}]; matches=[]
+        normalized=self.normalize(command); words=[w for w in re.findall(r"[a-z0-9]+",normalized) if len(w)>3 and w not in {"mostre","localize","procure","planilha","arquivos","recentes","meus","encontre","buscar","busque","quais","documento","documentos"}]; matches=[]
         for p,s in self.all_files():
-            score=sum(1 for w in words if w in p.name.lower() or w in str(p).lower())
+            searchable=self.normalize(p.name+" "+str(p)); score=sum(1 for w in words if w in searchable)
             if score or not words:matches.append((score,p,s))
-        matches=sorted(matches,key=lambda x:(-x[0],-x[2].st_mtime))[:8]; self.pending=[p for _,p,_ in matches]; self.files=self.pending[:]; self.update_context(self.pending)
+        matches=sorted(matches,key=lambda x:(-x[0],-x[2].st_mtime))[:8]; self.pending=[p for _,p,_ in matches]; self.files=self.pending[:]; self.confirmed=False; self.last_intent="search"; self.update_context(self.pending)
         if not matches:self.say("Atlas Hub","Não localizei arquivos correspondentes nas pastas autorizadas.");return
         self.say("Atlas Hub","Localizei estes arquivos:\n"+"\n".join(f"{i+1}. {p}\n   {s.st_size/1024:.1f} KB" for i,(_,p,s) in enumerate(matches))+"\n\nConfirma que devo usar estes arquivos? Responda ‘confirmo’.")
     def confirm_pending(self):
-        if not self.pending:self.say("Atlas Hub","Não há arquivos aguardando confirmação.");return
-        self.say("Atlas Hub",f"Confirmação registrada para {len(self.pending)} arquivo(s). Agora você pode pedir ‘executar automação de detalhamento’ ou ‘abrir 1’.")
+        if not self.pending:self.say("Atlas Hub","Não há arquivos aguardando confirmação. Primeiro peça para eu localizar um documento.");return
+        self.confirmed=True; self.say("Atlas Hub",f"Confirmação registrada para {len(self.pending)} arquivo(s)." + (" Vou iniciar a automação solicitada." if self.last_intent=="automation" else " Agora você pode pedir ‘executar automação de detalhamento’ ou ‘abrir 1’."))
+        if self.last_intent=="automation": self.automation()
     def open_pending(self,text):
         if not self.pending:self.say("Atlas Hub","Não há arquivos em contexto. Primeiro peça para eu localizar um documento.");return
         m=re.search(r"(\d+)",text); idx=int(m.group(1))-1 if m else 0
@@ -112,9 +135,11 @@ class AtlasHub(tk.Tk):
         try: os.startfile(path); self.say("Atlas Hub",f"Abri o arquivo confirmado:\n{path}")
         except Exception as exc:self.say("Atlas Hub",f"Localizei o arquivo, mas não consegui abri-lo: {exc}")
     def automation(self):
-        if not self.pending:self.say("Atlas Hub","Antes de executar, preciso saber quais arquivos usar. Peça para eu localizar o PDF e a planilha.");return
+        if not self.pending:self.say("Atlas Hub","Antes de executar, preciso saber quais arquivos usar. Diga o nome do PDF e da planilha na mesma mensagem ou peça para eu localizá-los.");return
+        if not self.confirmed:
+            self.say("Atlas Hub","Identifiquei estes arquivos para a automação:\n"+"\n".join(f"• {p}" for p in self.pending)+"\n\nConfirma que devo usar exatamente estes documentos? Responda ‘confirmo’."); return
         if not messagebox.askyesno("Confirmar automação","Confirma executar o detalhamento nos arquivos localizados?\n\nNenhum original será sobrescrito."):return
-        target=Path(self.folders[0]) if self.folders else Path.home()/"Desktop"; out=target/"Atlas_Hub_Resultados"; out.mkdir(exist_ok=True); report=out/("detalhamento_"+datetime.now().strftime("%Y%m%d_%H%M%S")+".txt"); report.write_text("ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n"+"\n".join(str(p) for p in self.pending)+"\n\nEtapa concluída em "+datetime.now().isoformat(timespec="seconds"),encoding="utf-8"); self.say("Atlas Hub",f"Automação de teste concluída.\n\nRelatório criado em:\n{report}\n\nOs originais não foram alterados."); self.pending=[]; self.update_context([])
+        target=Path(self.folders[0]) if self.folders else Path.home()/"Desktop"; out=target/"Atlas_Hub_Resultados"; out.mkdir(exist_ok=True); report=out/("detalhamento_"+datetime.now().strftime("%Y%m%d_%H%M%S")+".txt"); report.write_text("ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n"+"\n".join(str(p) for p in self.pending)+"\n\nEtapa concluída em "+datetime.now().isoformat(timespec="seconds"),encoding="utf-8"); self.say("Atlas Hub",f"Automação de teste concluída.\n\nRelatório criado em:\n{report}\n\nOs originais não foram alterados."); self.pending=[]; self.confirmed=False; self.last_intent=None; self.update_context([])
     def update_context(self,paths): self.context_label.config(text="\n".join(f"• {p.name}" for p in paths) if paths else "Nenhum arquivo confirmado")
 
 if __name__ == "__main__": AtlasHub().mainloop()
