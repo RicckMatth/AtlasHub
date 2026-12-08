@@ -1,6 +1,8 @@
 name: Build Atlas Hub Windows
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
