@@ -57,7 +57,7 @@ pub static FUNCTIONS: &[(&str, &str)] = &[
     ("FV", "VF"), ("NPV", "VPL"), ("IRR", "TIR"),
 ];
 '@
-Set-Content -Path (Join-Path $Root 'crates/formula/src/pt.rs') -Value $pt -Encoding UTF8
+Set-Content -Path (Join-Path $Root 'crates/formula/src/input/pt.rs') -Value $pt -Encoding UTF8
 
 # The application is presented by Atlas Hub as Planilhas Atlas while keeping the upstream
 # license files and engine attribution intact.
