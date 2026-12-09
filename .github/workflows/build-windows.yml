@@ -27,12 +27,14 @@ jobs:
           New-Item -ItemType Directory -Force vendor\pdfcraft | Out-Null
           Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile pdfcraft.zip
           Expand-Archive -Path pdfcraft.zip -DestinationPath vendor\pdfcraft -Force
+          $app = Get-ChildItem vendor\pdfcraft -Filter pdfcraft.exe -Recurse | Select-Object -First 1
           $cli = Get-ChildItem vendor\pdfcraft -Filter pdfcraft-cli.exe -Recurse | Select-Object -First 1
-          if (-not $cli) { throw "pdfcraft-cli.exe não encontrado no pacote" }
-          $cliDir = $cli.Directory.FullName
-          $staging = Join-Path $env:RUNNER_TEMP "pdfcraft-staging"
+          if (-not $app -or -not $cli) { throw "Pacote completo do PDF Editor não encontrado" }
+          $appDir = $app.Directory.FullName
+          $staging = Join-Path $env:RUNNER_TEMP "pdf-editor-staging"
           New-Item -ItemType Directory -Force $staging | Out-Null
-          Copy-Item (Join-Path $cliDir '*') $staging -Recurse -Force
+          # Mantém o aplicativo nativo completo, o CLI e os recursos necessários para edição.
+          Copy-Item (Join-Path $appDir '*') $staging -Recurse -Force
           Remove-Item vendor\pdfcraft -Recurse -Force
           New-Item -ItemType Directory -Force vendor\pdfcraft | Out-Null
           Copy-Item (Join-Path $staging '*') vendor\pdfcraft -Recurse -Force
