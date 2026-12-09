@@ -3,15 +3,24 @@ $ErrorActionPreference = 'Stop'
 
 $input = Join-Path $Root 'crates/formula/src/input.rs'
 $text = Get-Content -Raw -Encoding UTF8 $input
-$text = $text.Replace("    Pl,`n}", "    Pl,`n    Pt,`n}")
-$text = $text.Replace("mod pl;`n", "mod pl;`nmod pt;`n")
-$text = $text.Replace("            Self::Pl => pl::FUNCTIONS,`n", "            Self::Pl => pl::FUNCTIONS,`n            Self::Pt => pt::FUNCTIONS,`n")
-$text = $text.Replace("            Self::Pl => (\"PRAWDA\", \"FAŁSZ\"),`n", "            Self::Pl => (\"PRAWDA\", \"FAŁSZ\"),`n            Self::Pt => (\"VERDADEIRO\", \"FALSO\"),`n")
+$nl = [char]10
+
+function Replace-Required([string]$Source, [string]$Old, [string]$New, [string]$Label) {
+    if (-not $Source.Contains($Old)) {
+        throw "Nao foi possivel aplicar o patch de portugues em $Label"
+    }
+    return $Source.Replace($Old, $New)
+}
+
+$text = Replace-Required $text ("    Pl," + $nl + "}") ("    Pl," + $nl + "    Pt," + $nl + "}") "FormulaLocale"
+$text = Replace-Required $text ("mod pl;" + $nl) ("mod pl;" + $nl + "mod pt;" + $nl) "modulos"
+$text = Replace-Required $text ("            Self::Pl => pl::FUNCTIONS," + $nl) ("            Self::Pl => pl::FUNCTIONS," + $nl + "            Self::Pt => pt::FUNCTIONS," + $nl) "aliases"
+$text = Replace-Required $text ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $nl) ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $nl + "            Self::Pt => (""VERDADEIRO"", ""FALSO"")," + $nl) "booleanos"
 Set-Content -Path $input -Value $text -Encoding UTF8
 
 $i18n = Join-Path $Root 'crates/ui-egui/src/i18n.rs'
 $text = Get-Content -Raw -Encoding UTF8 $i18n
-$text = $text.Replace("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl,`n", "            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl,`n            Self::PtBr => gridcraft_engine::formula::FormulaLocale::Pt,`n")
+$text = Replace-Required $text ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $nl) ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $nl + "            Self::PtBr => gridcraft_engine::formula::FormulaLocale::Pt," + $nl) "idioma pt-BR"
 Set-Content -Path $i18n -Value $text -Encoding UTF8
 
 $pt = @'
