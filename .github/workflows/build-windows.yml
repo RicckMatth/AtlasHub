@@ -38,6 +38,26 @@ jobs:
           Remove-Item vendor\pdfcraft -Recurse -Force
           New-Item -ItemType Directory -Force vendor\pdfcraft | Out-Null
           Copy-Item (Join-Path $staging '*') vendor\pdfcraft -Recurse -Force
+      - name: Baixar motor de planilhas nativo
+        shell: pwsh
+        run: |
+          $headers = @{"User-Agent" = "AtlasHub"}
+          $release = Invoke-RestMethod -Headers $headers https://api.github.com/repos/storytold/gridcraft/releases/latest
+          $asset = $release.assets | Where-Object { $_.name -match "windows-x64-portable.zip$" } | Select-Object -First 1
+          if (-not $asset) { throw "Pacote portátil do motor de planilhas não encontrado" }
+          New-Item -ItemType Directory -Force vendor\gridcraft | Out-Null
+          Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile gridcraft.zip
+          Expand-Archive -Path gridcraft.zip -DestinationPath vendor\gridcraft -Force
+          $app = Get-ChildItem vendor\gridcraft -Filter gridcraft.exe -Recurse | Select-Object -First 1
+          $cli = Get-ChildItem vendor\gridcraft -Filter gridcraft-cli.exe -Recurse | Select-Object -First 1
+          if (-not $app -or -not $cli) { throw "Aplicativo ou CLI de planilhas não encontrado" }
+          $appDir = $app.Directory.FullName
+          $staging = Join-Path $env:RUNNER_TEMP "grid-editor-staging"
+          New-Item -ItemType Directory -Force $staging | Out-Null
+          Copy-Item (Join-Path $appDir '*') $staging -Recurse -Force
+          Remove-Item vendor\gridcraft -Recurse -Force
+          New-Item -ItemType Directory -Force vendor\gridcraft | Out-Null
+          Copy-Item (Join-Path $staging '*') vendor\gridcraft -Recurse -Force
       - name: Compilar EXE
         run: npm run dist
       - name: Disponibilizar executável
