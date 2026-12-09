@@ -1,9 +1,12 @@
 param([Parameter(Mandatory=$true)][string]$Root)
 $ErrorActionPreference = 'Stop'
 
-$input = Join-Path $Root 'crates/formula/src/input.rs'
-$text = Get-Content -Raw -Encoding UTF8 $input
-$nl = [char]10
+$lf = [char]10
+$cr = [char]13
+
+function Read-Normalized([string]$Path) {
+    return (Get-Content -Raw -Encoding UTF8 $Path).Replace($cr + $lf, $lf)
+}
 
 function Replace-Required([string]$Source, [string]$Old, [string]$New, [string]$Label) {
     if (-not $Source.Contains($Old)) {
@@ -12,15 +15,17 @@ function Replace-Required([string]$Source, [string]$Old, [string]$New, [string]$
     return $Source.Replace($Old, $New)
 }
 
-$text = Replace-Required $text ("    Pl," + $nl + "}") ("    Pl," + $nl + "    Pt," + $nl + "}") "FormulaLocale"
-$text = Replace-Required $text ("mod pl;" + $nl) ("mod pl;" + $nl + "mod pt;" + $nl) "modulos"
-$text = Replace-Required $text ("            Self::Pl => pl::FUNCTIONS," + $nl) ("            Self::Pl => pl::FUNCTIONS," + $nl + "            Self::Pt => pt::FUNCTIONS," + $nl) "aliases"
-$text = Replace-Required $text ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $nl) ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $nl + "            Self::Pt => (""VERDADEIRO"", ""FALSO"")," + $nl) "booleanos"
+$input = Join-Path $Root 'crates/formula/src/input.rs'
+$text = Read-Normalized $input
+$text = Replace-Required $text ("    Pl," + $lf + "}") ("    Pl," + $lf + "    Pt," + $lf + "}") "FormulaLocale"
+$text = Replace-Required $text ("mod pl;" + $lf) ("mod pl;" + $lf + "mod pt;" + $lf) "modulos"
+$text = Replace-Required $text ("            Self::Pl => pl::FUNCTIONS," + $lf) ("            Self::Pl => pl::FUNCTIONS," + $lf + "            Self::Pt => pt::FUNCTIONS," + $lf) "aliases"
+$text = Replace-Required $text ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $lf) ("            Self::Pl => (""PRAWDA"", ""FAŁSZ"")," + $lf + "            Self::Pt => (""VERDADEIRO"", ""FALSO"")," + $lf) "booleanos"
 Set-Content -Path $input -Value $text -Encoding UTF8
 
 $i18n = Join-Path $Root 'crates/ui-egui/src/i18n.rs'
-$text = Get-Content -Raw -Encoding UTF8 $i18n
-$text = Replace-Required $text ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $nl) ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $nl + "            Self::PtBr => gridcraft_engine::formula::FormulaLocale::Pt," + $nl) "idioma pt-BR"
+$text = Read-Normalized $i18n
+$text = Replace-Required $text ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $lf) ("            Self::Pl => gridcraft_engine::formula::FormulaLocale::Pl," + $lf + "            Self::PtBr => gridcraft_engine::formula::FormulaLocale::Pt," + $lf) "idioma pt-BR"
 Set-Content -Path $i18n -Value $text -Encoding UTF8
 
 $pt = @'
@@ -57,11 +62,11 @@ Set-Content -Path (Join-Path $Root 'crates/formula/src/pt.rs') -Value $pt -Encod
 # The application is presented by Atlas Hub as Planilhas Atlas while keeping the upstream
 # license files and engine attribution intact.
 $channel = Join-Path $Root 'crates/ui-egui/src/channel.rs'
-$text = Get-Content -Raw -Encoding UTF8 $channel
+$text = Read-Normalized $channel
 $text = $text.Replace('"GridCraft Nightly"', '"Planilhas Atlas Nightly"').Replace('"GridCraft"', '"Planilhas Atlas"')
 Set-Content -Path $channel -Value $text -Encoding UTF8
 
 $main = Join-Path $Root 'apps/gridcraft/src/main.rs'
-$text = Get-Content -Raw -Encoding UTF8 $main
+$text = Read-Normalized $main
 $text = $text.Replace('format!("GridCraft {}",', 'format!("Planilhas Atlas {}",')
 Set-Content -Path $main -Value $text -Encoding UTF8
