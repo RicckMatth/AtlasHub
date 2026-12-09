@@ -1,18 +1,6 @@
 <!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Atlas Hub - PDF</title>
-<style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0f172a;font-family:Segoe UI,Arial,sans-serif}.bar{height:58px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 20px;color:#17223b;border-bottom:1px solid #dce4ee}.title{font-weight:700;max-width:85vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub{display:block;color:#7b8798;font-size:11px;margin-top:3px}.close{background:#2364db;color:#fff;border:0;border-radius:7px;padding:9px 15px;font-weight:700;cursor:pointer}.stage{height:calc(100% - 58px);background:#334155;padding:14px}iframe{width:100%;height:100%;border:0;background:#fff;border-radius:5px}
-</style>
-</head>
-<body>
-<div class="bar"><div><div id="title" class="title">Visualizador de PDF</div><span class="sub">Visualizador integrado do Atlas Hub</span></div><button class="close" onclick="window.close()">Fechar</button></div>
-<div class="stage"><iframe id="frame" title="Documento PDF"></iframe></div>
-<script>
-const query=new URLSearchParams(location.search);const file=query.get('file');const title=query.get('title');if(title)document.getElementById('title').textContent=title;if(file)document.getElementById('frame').src=file;
-</script>
-</body>
-</html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Atlas Hub - PdfCraft</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#14233d;font-family:Segoe UI,Arial,sans-serif;color:#17223b}.bar{height:64px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid #dbe3ed}.title{font-weight:750;max-width:72vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub{display:block;color:#718096;font-size:11px;margin-top:4px}.actions{display:flex;align-items:center;gap:8px}.actions button{border:1px solid #d4dfec;background:#f6f9fc;color:#20324c;border-radius:7px;padding:8px 11px;font-weight:700;cursor:pointer}.actions button:hover{background:#eaf1fa}.close{background:#2364db!important;color:#fff!important;border-color:#2364db!important}.stage{height:calc(100% - 64px);display:flex;align-items:center;justify-content:center;padding:18px;background:#33445f;overflow:auto}.paper{min-width:520px;min-height:680px;background:#fff;box-shadow:0 10px 35px #08122580;display:flex;align-items:center;justify-content:center;position:relative}.paper img{display:block;max-width:calc(100vw - 120px);max-height:calc(100vh - 120px);object-fit:contain}.loading{position:absolute;color:#687891;font-size:13px}.error{color:#a92828;background:#fff1f1;border:1px solid #ffcaca;padding:18px;border-radius:9px;max-width:520px;line-height:1.5}.counter{min-width:64px;text-align:center;font-size:12px;font-weight:700;color:#53647a}
+</style></head><body><div class="bar"><div><div id="title" class="title">Documento PDF</div><span class="sub">Renderização pelo motor PdfCraft</span></div><div class="actions"><button id="prev">Anterior</button><span id="counter" class="counter">Página 1</span><button id="next">Próxima</button><button id="close" class="close">Fechar</button></div></div><main class="stage"><div class="paper"><span id="loading" class="loading">Renderizando página com PdfCraft...</span><img id="page" alt="Página renderizada do PDF" hidden><div id="error" class="error" hidden></div></div></main><script>
+const q=new URLSearchParams(location.search),file=q.get('file'),title=q.get('title')||'Documento PDF';let page=1;document.getElementById('title').textContent=title;const img=document.getElementById('page'),loading=document.getElementById('loading'),error=document.getElementById('error'),counter=document.getElementById('counter');function showError(e){loading.hidden=true;error.hidden=false;error.textContent='Não foi possível renderizar esta página pelo PdfCraft. '+(e?.message||e)}async function render(){loading.hidden=false;error.hidden=true;img.hidden=true;counter.textContent='Página '+page;try{img.src=await window.atlas.pdfRender(file,page);img.onload=()=>{loading.hidden=true;img.hidden=false};img.onerror=()=>showError('A imagem renderizada é inválida.')}catch(e){showError(e)}}document.getElementById('prev').onclick=()=>{if(page>1){page--;render()}};document.getElementById('next').onclick=()=>{page++;render()};document.getElementById('close').onclick=()=>window.close();render();
+</script></body></html>
