@@ -5,5 +5,5 @@
   "main": "main.js",
   "scripts": {"start":"electron .","dist":"electron-builder --win portable"},
   "devDependencies": {"electron":"^32.2.0","electron-builder":"^25.1.8"},
-  "build": {"appId":"br.detran.atlashub","productName":"Atlas Hub","portable":{"artifactName":"AtlasHub.exe"},"files":["main.js","preload.js","renderer/**/*"]}
+  "build": {"appId":"br.detran.atlashub","productName":"Atlas Hub","portable":{"artifactName":"AtlasHub.exe"},"files":["main.js","preload.js","renderer/**/*","vendor/pdfcraft/**/*","PDFCRAFT-NOTICES.md"]}
 }
