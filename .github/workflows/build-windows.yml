@@ -74,9 +74,9 @@ jobs:
           Copy-Item (Join-Path $src 'target\release\gridcraft.exe') 'vendor\gridcraft\gridcraft.exe' -Force
           Copy-Item (Join-Path $src 'target\release\gridcraft-cli.exe') 'vendor\gridcraft\gridcraft-cli.exe' -Force
       - name: Compilar EXE
-        run: npm run dist
+        run: npm run dist:fast
       - name: Disponibilizar executável
         uses: actions/upload-artifact@v4
         with:
-          name: AtlasHub-Windows
-          path: dist/AtlasHub.exe
+          name: AtlasHub-Windows-Fast
+          path: dist/win-unpacked
