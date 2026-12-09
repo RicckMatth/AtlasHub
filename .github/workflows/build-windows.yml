@@ -1,8 +1,6 @@
 name: Build Atlas Hub Windows
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -17,6 +15,19 @@ jobs:
           node-version: '20'
       - name: Instalar dependências
         run: npm install
+      - name: Baixar motor PdfCraft portátil
+        shell: pwsh
+        run: |
+          $headers = @{"User-Agent" = "AtlasHub"}
+          $release = Invoke-RestMethod -Headers $headers https://api.github.com/repos/storytold/pdfcraft/releases/latest
+          $asset = $release.assets | Where-Object { $_.name -match "windows-x64-portable.zip$" } | Select-Object -First 1
+          if (-not $asset) { throw "Asset portátil do PdfCraft não encontrado" }
+          New-Item -ItemType Directory -Force vendor\pdfcraft | Out-Null
+          Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile pdfcraft.zip
+          Expand-Archive -Path pdfcraft.zip -DestinationPath vendor\pdfcraft -Force
+          $cli = Get-ChildItem vendor\pdfcraft -Filter pdfcraft-cli.exe -Recurse | Select-Object -First 1
+          if (-not $cli) { throw "pdfcraft-cli.exe não encontrado no pacote" }
+          Copy-Item $cli.FullName vendor\pdfcraft\pdfcraft-cli.exe -Force
       - name: Compilar EXE
         run: npm run dist
       - name: Disponibilizar executável
