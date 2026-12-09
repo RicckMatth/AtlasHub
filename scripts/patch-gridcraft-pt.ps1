@@ -44,3 +44,15 @@ pub static FUNCTIONS: &[(&str, &str)] = &[
 ];
 '@
 Set-Content -Path (Join-Path $Root 'crates/formula/src/pt.rs') -Value $pt -Encoding UTF8
+
+# The application is presented by Atlas Hub as Planilhas Atlas while keeping the upstream
+# license files and engine attribution intact.
+$channel = Join-Path $Root 'crates/ui-egui/src/channel.rs'
+$text = Get-Content -Raw -Encoding UTF8 $channel
+$text = $text.Replace('"GridCraft Nightly"', '"Planilhas Atlas Nightly"').Replace('"GridCraft"', '"Planilhas Atlas"')
+Set-Content -Path $channel -Value $text -Encoding UTF8
+
+$main = Join-Path $Root 'apps/gridcraft/src/main.rs'
+$text = Get-Content -Raw -Encoding UTF8 $main
+$text = $text.Replace('format!("GridCraft {}",', 'format!("Planilhas Atlas {}",')
+Set-Content -Path $main -Value $text -Encoding UTF8
