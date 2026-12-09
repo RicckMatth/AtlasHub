@@ -58,6 +58,17 @@ jobs:
           Remove-Item vendor\gridcraft -Recurse -Force
           New-Item -ItemType Directory -Force vendor\gridcraft | Out-Null
           Copy-Item (Join-Path $staging '*') vendor\gridcraft -Recurse -Force
+      - name: Preparar motor de planilhas em português
+        uses: dtolnay/rust-toolchain@stable
+      - name: Compilar aliases pt-BR do motor
+        shell: pwsh
+        run: |
+          $src = Join-Path $env:RUNNER_TEMP "gridcraft-src"
+          git clone --depth 1 https://github.com/storytold/gridcraft.git $src
+          & "$env:GITHUB_WORKSPACE\scripts\patch-gridcraft-pt.ps1" -Root $src
+          cargo build --release --manifest-path (Join-Path $src 'Cargo.toml') -p gridcraft -p gridcraft-cli
+          Copy-Item (Join-Path $src 'target\release\gridcraft.exe') 'vendor\gridcraft\gridcraft.exe' -Force
+          Copy-Item (Join-Path $src 'target\release\gridcraft-cli.exe') 'vendor\gridcraft\gridcraft-cli.exe' -Force
       - name: Compilar EXE
         run: npm run dist
       - name: Disponibilizar executável
