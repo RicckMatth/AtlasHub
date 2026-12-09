@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atlas Hub - PDF</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0f172a;font-family:Segoe UI,Arial,sans-serif}.bar{height:58px;background:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 20px;color:#17223b;border-bottom:1px solid #dce4ee}.title{font-weight:700;max-width:85vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub{display:block;color:#7b8798;font-size:11px;margin-top:3px}.close{background:#2364db;color:#fff;border:0;border-radius:7px;padding:9px 15px;font-weight:700;cursor:pointer}.stage{height:calc(100% - 58px);background:#334155;padding:14px}iframe{width:100%;height:100%;border:0;background:#fff;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="bar"><div><div id="title" class="title">Visualizador de PDF</div><span class="sub">Visualizador integrado do Atlas Hub</span></div><button class="close" onclick="window.close()">Fechar</button></div>
+<div class="stage"><iframe id="frame" title="Documento PDF"></iframe></div>
+<script>
+const query=new URLSearchParams(location.search);const file=query.get('file');const title=query.get('title');if(title)document.getElementById('title').textContent=title;if(file)document.getElementById('frame').src=file;
+</script>
+</body>
+</html>
