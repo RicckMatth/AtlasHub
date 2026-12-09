@@ -64,6 +64,16 @@ jobs:
           Copy-Item (Join-Path $staging '*') vendor\gridcraft -Recurse -Force
       - name: Preparar motor de planilhas em português
         uses: dtolnay/rust-toolchain@stable
+      - name: Compilar PDF Editor sem Discord
+        shell: pwsh
+        run: |
+          $src = Join-Path $env:RUNNER_TEMP "pdfcraft-src"
+          git clone --depth 1 https://github.com/storytold/pdfcraft.git $src
+          & "$env:GITHUB_WORKSPACE\\scripts\\patch-pdfcraft-atlas.ps1" -Root $src
+          cargo build --release --manifest-path (Join-Path $src 'Cargo.toml') -p pdfcraft -p pdfcraft-cli
+          Copy-Item (Join-Path $src 'target\\release\\pdfcraft.exe') 'vendor\\pdfcraft\\pdfcraft.exe' -Force
+          Copy-Item (Join-Path $src 'target\\release\\pdfcraft-cli.exe') 'vendor\\pdfcraft\\pdfcraft-cli.exe' -Force
+
       - name: Compilar aliases pt-BR do motor
         shell: pwsh
         run: |
