@@ -1,10 +1,43 @@
 {
   "name": "atlas-hub",
   "version": "0.3.0",
-  "description": "Atlas Hub desktop spreadsheet assistant",
+  "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
-  "scripts": {"start":"electron .","dist":"electron-builder --win portable","dist:fast":"electron-builder --win dir"},
-  "dependencies": {"xlsx":"^0.18.5"},
-  "devDependencies": {"electron":"^32.2.0","electron-builder":"^25.1.8"},
-  "build": {"appId":"br.detran.atlashub","productName":"Atlas Hub","portable":{"artifactName":"AtlasHub.exe"},"asarUnpack":["vendor/pdfcraft/**/*","vendor/gridcraft/**/*"],"files":["main.js","preload.js","renderer/**/*","vendor/pdfcraft/**/*","vendor/gridcraft/**/*","PDFCRAFT-NOTICES.md","GRIDCRAFT-NOTICES.md"]}
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable",
+    "dist:fast": "electron-builder --win dir"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "br.detran.atlashub",
+    "productName": "Atlas Hub",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*"
+    ],
+    "win": {"icon": "assets/atlas-hub.ico"},
+    "nsis": {
+      "installerIcon": "assets/atlas-hub.ico",
+      "uninstallerIcon": "assets/atlas-hub.ico",
+      "artifactName": "AtlasHub-Setup-${version}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Atlas Hub",
+      "runAfterFinish": true
+    }
+  }
 }

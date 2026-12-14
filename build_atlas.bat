@@ -1,25 +1,31 @@
 @echo off
 setlocal
-echo Verificando o PyInstaller...
-py -m PyInstaller --version >nul 2>&1
+title Atlas Hub - Criar instalador
+
+where npm >nul 2>nul
 if errorlevel 1 (
-    echo.
-    echo PyInstaller nao esta instalado neste computador.
-    echo A instalacao automatica foi bloqueada pela rede/proxy ou pelo certificado SSL.
-    echo.
-    echo Este script nao conseguiu gerar o executavel.
-    echo O arquivo atlas_hub.py continua funcionando com: py atlas_hub.py
-    echo.
+    echo Node.js 20 ou superior nao foi encontrado.
+    echo Instale o Node.js e execute este arquivo novamente.
     pause
     exit /b 1
 )
-py -m PyInstaller --noconfirm --onefile --windowed --name AtlasHub atlas_hub.py
+
+echo Preparando dependencias do Atlas Hub...
+call npm ci
 if errorlevel 1 (
-    echo.
-    echo O PyInstaller foi encontrado, mas a compilacao falhou.
+    echo Nao foi possivel instalar as dependencias.
     pause
     exit /b 1
 )
+
+echo Criando o instalador Windows...
+call npm run dist
+if errorlevel 1 (
+    echo A compilacao falhou. Consulte as mensagens acima.
+    pause
+    exit /b 1
+)
+
 echo.
-echo Executavel criado em dist\AtlasHub.exe
+echo Instalador disponivel na pasta dist.
 pause
