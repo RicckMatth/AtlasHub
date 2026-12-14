@@ -9,7 +9,7 @@ Hub local de trabalho para Windows, com interface HTML executada dentro do Elect
 - Edições de pastas protegidas por cópia: criar, renomear e remover itens somente dentro de `Trabalhos`, a área de cópias locais do Atlas Hub. Os arquivos de origem permanecem preservados.
 - Áreas de trabalho com categoria, prioridade, ordem personalizada e itens mistos (pastas e arquivos). Os fluxos visuais podem usar uma pasta ou uma área como origem.
 - Automações visuais para ler uma ou mais planilhas Excel/CSV, definir de 1 a 5 linhas de cabeçalho, ignorar totais/subtotais, filtrar linhas por coluna, combinar arquivos por uma chave única e separar até 30 cenários em abas de um novo arquivo Excel. Também pode copiar arquivos e gerar inventários.
-- **Unificar PDFs por conta:** automação própria que reconhece os pares pelo número da conta, permite revisar/pular cada par e cria apenas o PDF unificado, com conta corrente seguida pela aplicação.
+- **Unificar PDFs por conta:** seleciona todos os PDFs em uma janela, pergunta o nome e o destino do arquivo, organiza os pares por conta, permite conferi-los e abre o PDF unificado ao terminar.
 - **Preencher dados básicos:** automação independente que lê os PDFs correntes, propõe movimentos, saldos e documentos e pede confirmação em cada aba antes de gerar uma cópia `.xlsx`.
 - **Rendimentos e dados avançados:** automação independente que lê os PDFs de aplicação, propõe o valor sob “Rendimento Bruto (+)” e pede revisão em cada aba antes de criar uma cópia `.xlsx`.
 - Notas com níveis de prioridade e notificações personalizadas agendadas. Os avisos do Atlas são entregues enquanto o aplicativo está aberto.

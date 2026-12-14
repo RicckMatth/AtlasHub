@@ -8,7 +8,7 @@ As abas de conta seguem, em geral, a estrutura `Data`, `Histórico`, `Documento`
 
 ## Três automações independentes
 
-1. **Unificar PDFs** — selecionar PDFs do dia, parear por conta e revisar cada par. A saída é um PDF consolidado; essa automação não abre nem altera Excel.
+1. **Unificar PDFs** — selecionar todos os PDFs, informar nome e destino, parear por conta e revisar cada par. A saída é um PDF consolidado que abre automaticamente para conferência; essa automação não abre nem altera Excel.
 2. **Preencher dados básicos** — selecionar PDFs de conta corrente e a pasta mensal. A rotina propõe data, histórico, documento, saldo anterior, entradas, saídas e saldo; pede confirmação individual em cada aba e cria uma cópia.
 3. **Rendimentos e regras avançadas** — selecionar PDFs de aplicação e a pasta mensal. A rotina propõe rendimento bruto e, depois de validadas, outras regras por condição; pede confirmação individual em cada aba e cria outra cópia.
 
@@ -25,7 +25,7 @@ As três automações podem ser executadas em separado. As etapas 2 e 3 não dep
 
 ## O que já está no Atlas Hub
 
-- **Unificação:** agrupa e revisa cada par completo; pares incompletos podem ser pulados, mas não incluídos na saída. Gera somente o PDF corrente→aplicação.
+- **Unificação:** agrupa e revisa cada par completo; pares incompletos podem ser pulados, mas não incluídos na saída. Pergunta o nome e destino, gera somente o PDF corrente→aplicação e tenta abri-lo para conferência.
 - **Dados básicos:** associa conta e aba, edita a prévia e pede confirmação por aba; gera somente a cópia `.xlsx` básica.
 - **Avançada:** extrai “Rendimento Bruto (+)”, permite correção e confirmação por aba; gera somente a cópia `.xlsx` avançada.
 - Abas sem correspondência aparecem como “sem PDF” e não podem ser confirmadas.
