@@ -22,9 +22,13 @@
     "files": [
       "main.js",
       "preload.js",
-      "renderer/**/*"
+      "renderer/**/*",
+      "assets/**/*"
     ],
+    "win": {"icon": "assets/atlas-hub.ico"},
     "nsis": {
+      "installerIcon": "assets/atlas-hub.ico",
+      "uninstallerIcon": "assets/atlas-hub.ico",
       "artifactName": "AtlasHub-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,

@@ -1,15 +1,19 @@
 # Atlas Hub
 
-Hub local de trabalho para Windows. Reúne navegação de arquivos, áreas de trabalho e automações visuais em uma interface HTML executada dentro do Electron.
+Hub local de trabalho para Windows, com interface HTML executada dentro do Electron.
 
-## O que já está no aplicativo
+## Recursos
 
-- Explorador para pastas que o usuário conecta explicitamente, com navegação, busca na pasta aberta, criação de pasta, favoritos, renomeação e envio à Lixeira do Windows.
-- Identificação visual pelo nome da pasta do perfil atual do Windows. A configuração do Hub fica separada por conta do Windows.
-- Áreas de trabalho que agrupam pastas sem mover nem duplicar os arquivos de origem.
-- Construtor visual de automações em sequência: buscar arquivos, filtrar por extensão, copiar para outra pasta conectada e gerar inventário CSV.
-- Execução local com confirmação. As ações de cópia e relatório criam saídas nas pastas conectadas e preservam os arquivos de origem.
-- PDFs, planilhas e demais documentos abrem no aplicativo padrão configurado no Windows. O Atlas Hub não empacota editores próprios de PDF ou planilha.
+- Explorador visual de unidades e pastas que o perfil atual do Windows consegue ler, incluindo unidades de rede mapeadas. Navegação por duplo clique, busca local, seleção múltipla e abertura de PDF/Excel no aplicativo padrão do sistema.
+- Ações de contexto no clique direito: categorizar, automatizar, clonar, criar backup local, incluir em área de trabalho e registrar uma nota de modificação.
+- Edições de pastas protegidas por cópia: criar, renomear e remover itens somente dentro de `Trabalhos`, a área de cópias locais do Atlas Hub. Os arquivos de origem permanecem preservados.
+- Áreas de trabalho com categoria, prioridade, ordem personalizada e itens mistos (pastas e arquivos). Os fluxos visuais podem usar uma pasta ou uma área como origem.
+- Automações para filtrar e copiar arquivos, gerar inventários e coletar até 5.000 linhas por aba de planilhas Excel/CSV para relatórios locais.
+- Notas com níveis de prioridade e notificações personalizadas agendadas. Os avisos do Atlas são entregues enquanto o aplicativo está aberto.
+- Identificação do perfil pelo nome da pasta do usuário do Windows. O nome aparece no rodapé; a saudação inicial varia conforme o horário.
+- Ícone Atlas Hub próprio no aplicativo e no instalador/atalho do Windows.
+
+O aplicativo lista locais acessíveis sem solicitar elevação ou confirmação por pasta. O Windows ainda aplica as permissões já configuradas para cada usuário; locais sem leitura são ignorados. Unidades de rede precisam estar mapeadas ou montadas pelo próprio Windows.
 
 ## Desenvolvimento
 
@@ -26,10 +30,8 @@ npm start
 npm run dist
 ```
 
-O instalador NSIS é por usuário, permite escolher a pasta de instalação e cria atalhos no menu Iniciar e na área de trabalho. Também é gerado automaticamente pelo workflow **Build Atlas Hub Windows** no GitHub Actions. O artefato aparece nos resultados da execução como `AtlasHub-Setup-Windows`.
+O instalador NSIS é por usuário, permite escolher a pasta de instalação e cria atalhos no menu Iniciar e na área de trabalho. O workflow **Build Atlas Hub Windows** também gera `AtlasHub-Setup-Windows` no GitHub Actions.
 
-## Dados e segurança
+## Dados locais
 
-O aplicativo não solicita privilégios de administrador. Somente as pastas conectadas pelo usuário ficam disponíveis no Hub. Preferências, áreas de trabalho e fluxos salvos ficam no diretório de dados do Atlas Hub da conta atual do Windows. Não conecte pastas que não tenha autorização para acessar.
-
-As automações visuais desta etapa oferecem ações locais de cópia e geração de relatório. Ao abrir um PDF ou uma planilha pelo Hub, o Windows encaminha o arquivo ao programa padrão associado à extensão (por exemplo, leitor de PDF ou Excel). O Atlas Hub não modifica esses arquivos ao apenas abri-los.
+Áreas de trabalho, fluxos, notas, categorias e preferências são guardados no diretório de dados do Atlas Hub do perfil atual. Cópias de trabalho ficam em `Trabalhos`; backups ficam em `Backups`. O aplicativo não solicita privilégios de administrador e não empacota editores próprios de PDF ou planilha.
