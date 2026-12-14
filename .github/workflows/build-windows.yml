@@ -3,6 +3,8 @@ name: Build Atlas Hub Windows
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -20,7 +22,7 @@ jobs:
         with:
           node-version: '20'
       - name: Instalar dependências
-        run: npm install
+        run: npm ci
       - name: Baixar motor PdfCraft portátil
         shell: pwsh
         run: |
@@ -84,9 +86,11 @@ jobs:
           Copy-Item (Join-Path $src 'target\release\gridcraft.exe') 'vendor\gridcraft\gridcraft.exe' -Force
           Copy-Item (Join-Path $src 'target\release\gridcraft-cli.exe') 'vendor\gridcraft\gridcraft-cli.exe' -Force
       - name: Compilar EXE
-        run: npm run dist:fast
-      - name: Disponibilizar executável
+        run: npm run dist
+      - name: Disponibilizar instalador
         uses: actions/upload-artifact@v4
         with:
-          name: AtlasHub-Windows-Fast
-          path: dist/win-unpacked
+          name: AtlasHub-Setup-Windows
+          path: dist/AtlasHub-Setup-*.exe
+          if-no-files-found: error
+
