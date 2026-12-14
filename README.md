@@ -9,7 +9,7 @@ Hub local de trabalho para Windows. Reúne navegação de arquivos, áreas de tr
 - Áreas de trabalho que agrupam pastas sem mover nem duplicar os arquivos de origem.
 - Construtor visual de automações em sequência: buscar arquivos, filtrar por extensão, copiar para outra pasta conectada e gerar inventário CSV.
 - Execução local com confirmação. As ações de cópia e relatório criam saídas nas pastas conectadas e preservam os arquivos de origem.
-- Assistente guiado de PDF para planilha, mantido na interface.
+- PDFs, planilhas e demais documentos abrem no aplicativo padrão configurado no Windows. O Atlas Hub não empacota editores próprios de PDF ou planilha.
 
 ## Desenvolvimento
 
@@ -32,4 +32,4 @@ O instalador NSIS é por usuário, permite escolher a pasta de instalação e cr
 
 O aplicativo não solicita privilégios de administrador. Somente as pastas conectadas pelo usuário ficam disponíveis no Hub. Preferências, áreas de trabalho e fluxos salvos ficam no diretório de dados do Atlas Hub da conta atual do Windows. Não conecte pastas que não tenha autorização para acessar.
 
-As automações visuais desta etapa oferecem ações locais de cópia e geração de relatório. O fluxo de PDF para planilha existente continua separado, com revisão e cópia de resultado. Formatos avançados do Excel e arquivos protegidos devem ser conferidos no aplicativo que os originou antes de usar o resultado em produção.
+As automações visuais desta etapa oferecem ações locais de cópia e geração de relatório. Ao abrir um PDF ou uma planilha pelo Hub, o Windows encaminha o arquivo ao programa padrão associado à extensão (por exemplo, leitor de PDF ou Excel). O Atlas Hub não modifica esses arquivos ao apenas abri-los.

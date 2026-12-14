@@ -19,15 +19,10 @@
   "build": {
     "appId": "br.detran.atlashub",
     "productName": "Atlas Hub",
-    "asarUnpack": ["vendor/pdfcraft/**/*", "vendor/gridcraft/**/*"],
     "files": [
       "main.js",
       "preload.js",
-      "renderer/**/*",
-      "vendor/pdfcraft/**/*",
-      "vendor/gridcraft/**/*",
-      "PDFCRAFT-NOTICES.md",
-      "GRIDCRAFT-NOTICES.md"
+      "renderer/**/*"
     ],
     "nsis": {
       "artifactName": "AtlasHub-Setup-${version}.${ext}",
