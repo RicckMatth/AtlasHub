@@ -17,5 +17,23 @@
 @media(max-width:900px){.notes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.notes-grid{grid-template-columns:1fr}.notes-filter-row{align-items:flex-start;flex-direction:column}.priority-legend{flex-wrap:wrap}.workspace-form-grid{grid-template-columns:1fr}.context-drawer{width:min(390px,96vw);padding:18px 14px}.context-actions button{padding:10px}.file-table th:first-child,.file-table td:first-child{width:30px;padding-left:4px;padding-right:3px}.file-actions-inline .item-action{width:23px;height:23px}}
 
+/* Full-window pages, colored file types and workspace item picker */
+.page-wrap{padding:22px 26px 28px}
+.page{width:100%;max-width:none;margin:0}
+.page-explorer .explorer-panel{height:calc(100dvh - 186px);min-height:360px;display:flex;flex-direction:column;border-radius:11px}
+.page-explorer .file-table-wrap{flex:1;min-height:0;max-height:none}
+.file-glyph{position:relative;flex:none;width:30px;height:32px;display:grid;place-items:center;overflow:hidden;border-radius:7px;background:#f0f3f2;color:#63766b;font-style:normal}
+.file-glyph svg{position:absolute;inset:2px;width:26px;height:28px;fill:currentColor;opacity:.24}
+.file-glyph svg .file-fold{fill:none;stroke:#fff;stroke-width:1.5;opacity:.9}
+.file-glyph b{position:relative;z-index:1;margin-top:8px;font-size:7px;letter-spacing:-.04em;font-weight:900}
+.folder-glyph{background:#fff3d9;color:#d89c22}
+.folder-glyph svg{inset:1px;width:28px;height:30px;opacity:1}
+.file-glyph-pdf{background:#ffeded;color:#d74b4b}.file-glyph-excel{background:#e8f6ed;color:#21834b}.file-glyph-word{background:#eaf1ff;color:#3973c6}.file-glyph-slides{background:#fff0e6;color:#d87732}.file-glyph-image{background:#e8f7fa;color:#2396a9}.file-glyph-archive{background:#fff5df;color:#bd8120}.file-glyph-text{background:#edf2f5;color:#5f7180}.file-glyph-code{background:#f1edfb;color:#7955b1}.file-glyph-app{background:#eaf0ff;color:#536db8}.file-glyph-audio{background:#f9eafa;color:#ad55ab}.file-glyph-video{background:#eeeaff;color:#7057c8}.file-glyph-generic{background:#eff2f2;color:#66756d}
+.workspace-folder-list{align-items:center}.workspace-folder-list span{display:inline-flex;align-items:center;gap:5px}.workspace-folder-list .file-glyph{width:21px;height:22px;border-radius:5px}.workspace-folder-list .file-glyph svg{inset:1px;width:19px;height:20px}.workspace-folder-list .file-glyph b{font-size:5px;margin-top:5px}
+.workspace-actions{display:flex;gap:7px;margin-top:12px;padding-top:10px;border-top:1px solid #eff2ef}.workspace-actions button{min-height:31px;padding:6px 9px;border:1px solid #dfe7e0;border-radius:7px;background:#fff;color:#577160;font-size:9px;font-weight:700}.workspace-actions button:hover{border-color:#b9cdbd;background:#f5faf6}.workspace-actions button:last-child{flex:1;border-color:#d5e6d9;background:#f3f8f4;color:#38664a}
+.workspace-pick-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 15px;border-bottom:1px solid #dce9de;background:#f1f8f2}.workspace-pick-bar[hidden]{display:none}.workspace-pick-bar>div:first-child{min-width:0}.workspace-pick-bar b,.workspace-pick-bar span{display:block}.workspace-pick-bar b{color:#385e43;font-size:10px}.workspace-pick-bar span{margin-top:3px;color:#748579;font-size:9px}.workspace-pick-bar>div:last-child{display:flex;flex:none;gap:7px}.workspace-pick-bar .button{padding:8px 11px;font-size:9px}
+.folder-choices .file-glyph{display:inline-grid;vertical-align:middle;width:22px;height:23px}.folder-choices .file-glyph svg{inset:1px;width:20px;height:21px}.folder-choices .file-glyph b{font-size:5px;margin-top:6px}
+@media(max-width:720px){.page-wrap{padding:15px 10px 20px}.page-explorer .page-heading{margin-bottom:13px}.page-explorer .explorer-panel{height:calc(100dvh - 165px);min-height:300px}.page-explorer .file-table-wrap{max-height:none}.workspace-pick-bar{align-items:flex-start;flex-direction:column;gap:10px}.workspace-pick-bar>div:last-child{width:100%;justify-content:flex-end}.workspace-actions{flex-wrap:wrap}.workspace-actions button:last-child{flex:none}}
+
 .heading-actions{display:flex;align-items:center;gap:8px}.node-setting textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #e0e7e0;border-radius:6px;background:#fff;color:#56645a;font:inherit;font-size:9px;resize:vertical}.file-note{display:inline-block;margin-left:7px;color:#8a795b;font-size:8px}
 @media(max-width:720px){.heading-actions{align-items:flex-start;flex-wrap:wrap}}
