@@ -8,12 +8,12 @@ Hub local de trabalho para Windows, com interface HTML executada dentro do Elect
 - Ações de contexto no clique direito: categorizar, automatizar, clonar, criar backup local, incluir em área de trabalho e registrar uma nota de modificação.
 - Edições de pastas protegidas por cópia: criar, renomear e remover itens somente dentro de `Trabalhos`, a área de cópias locais do Atlas Hub. Os arquivos de origem permanecem preservados.
 - Áreas de trabalho com categoria, prioridade, ordem personalizada e itens mistos (pastas e arquivos). Os fluxos visuais podem usar uma pasta ou uma área como origem.
-- Automações para filtrar e copiar arquivos, gerar inventários e coletar até 5.000 linhas por aba de planilhas Excel/CSV para relatórios locais.
+- Automações visuais para ler uma ou mais planilhas Excel/CSV, filtrar linhas por coluna, combinar arquivos por uma chave única e separar até 30 cenários em abas de um novo arquivo Excel. Também pode copiar arquivos e gerar inventários.
 - Notas com níveis de prioridade e notificações personalizadas agendadas. Os avisos do Atlas são entregues enquanto o aplicativo está aberto.
 - Identificação do perfil pelo nome da pasta do usuário do Windows. O nome aparece no rodapé; a saudação inicial varia conforme o horário.
 - Ícone Atlas Hub próprio no aplicativo e no instalador/atalho do Windows.
 
-O aplicativo lista locais acessíveis sem solicitar elevação ou confirmação por pasta. O Windows ainda aplica as permissões já configuradas para cada usuário; locais sem leitura são ignorados. Unidades de rede precisam estar mapeadas ou montadas pelo próprio Windows.
+O aplicativo lista locais acessíveis sem solicitar elevação ou confirmação por pasta. O Windows ainda aplica as permissões já configuradas para cada usuário; locais sem leitura são ignorados. Unidades de rede precisam estar mapeadas ou montadas pelo próprio Windows. A leitura aceita arquivos de até 100 MB e limita a coleta a 250.000 linhas por execução. A combinação por chave interrompe o fluxo se encontrar chaves repetidas na mesma aba, evitando consolidar registros ambiguamente. A saída é um arquivo novo; a versão atual não preserva formatação, fórmulas ou macros do arquivo original.
 
 ## Desenvolvimento
 
