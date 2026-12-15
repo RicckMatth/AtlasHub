@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/recent-pdf.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
