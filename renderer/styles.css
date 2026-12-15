@@ -139,3 +139,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:#f0f4f1}::-webkit-scrollbar-thumb{background:#bdcbc1;border:2px solid #f0f4f1;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#91a997}
 @media(max-width:760px){.modal-card{padding:18px}.modal-card>.modal-header{top:-18px;margin:-18px -18px 18px;padding:18px}.modal-card>.modal-actions{bottom:-18px}.bank-header{padding:14px 18px}.bank-comparison-head{padding:12px 18px}.bank-comparison-head .button{white-space:normal}.bank-review-actions{bottom:auto}.bank-review-actions .button{white-space:normal}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.main-nav .nav-item{position:relative;isolation:isolate;overflow:hidden;transition:background .2s ease,color .2s ease,box-shadow .2s ease;}
+.main-nav .nav-item::before{content:"";position:absolute;left:0;top:25%;bottom:25%;width:3px;border-radius:0 4px 4px 0;background:#347351;transform:scaleY(0);transition:transform .2s ease;}
+.main-nav .nav-item .nav-icon{display:grid;place-items:center;min-width:29px;height:29px;border-radius:8px;transition:background .2s ease,color .2s ease,transform .2s ease;}
+.main-nav .nav-item:hover{background:#edf4ef;color:#28563c;}
+.main-nav .nav-item:hover .nav-icon{transform:translateY(-1px);background:#e1ede5;}
+.main-nav .nav-item.active{background:linear-gradient(105deg,#dceee2,#edf5ef);color:#214c34;box-shadow:inset 0 0 0 1px #c7dfce,0 3px 9px #274f3410;}
+.main-nav .nav-item.active::before{transform:scaleY(1);}
+.main-nav .nav-item.active .nav-icon{color:#fff;background:#347351;box-shadow:0 3px 8px #34735125;}
