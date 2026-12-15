@@ -1,3 +1,10 @@
+const BALANCE_TOLERANCE_CENTS=10;
+function matchesBalance(pdfValue,excelValue){
+  if(!Number.isFinite(pdfValue)||!Number.isFinite(excelValue))return null;
+  const pdfCents=Math.round(pdfValue*100),excelCents=Math.round(excelValue*100);
+  if(!Number.isSafeInteger(pdfCents)||!Number.isSafeInteger(excelCents))return null;
+  return Math.abs(pdfCents-excelCents)<=BALANCE_TOLERANCE_CENTS;
+}
 // Coordinates the local Excel selection with the matching PDF. No Excel cells are modified.
 function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTimer=clearTimeout}){
   const normalize=file=>String(file||'').replace(/\\/g,'/').toLowerCase();
@@ -19,8 +26,9 @@ function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTi
     const focus=interaction.target?'investment':
       interaction.investmentRow>0?(interaction.scrollRow>=interaction.investmentRow-12?'investment':'current'):null;
     const balance=typeof interaction.balance==='number'&&Number.isFinite(interaction.balance)?{value:interaction.balance,address:interaction.balanceAddress||''}:null;
-    const guide={index:entry.state.index,focus,target:Boolean(interaction.target),highlight:Boolean(interaction.target&&gross),gross:interaction.target?gross||null:null,
-      balance,balances:pair?.balanceGuidance||[]};
+    const guide={index:entry.state.index,focus,focusContext:[interaction.row,interaction.column,interaction.scrollRow],
+      target:Boolean(interaction.target),highlight:Boolean(interaction.target&&gross),gross:interaction.target?gross||null:null,
+      balance,balances:(pair?.balanceGuidance||[]).map(item=>({...item,matches:matchesBalance(item.value,balance?.value)}))};
     const signature=JSON.stringify(guide);
     if(signature!==entry.guideSignature){
       entry.guideSignature=signature;entry.currentGuide=guide;send(entry,'account-viewer-guide',guide);
@@ -42,4 +50,4 @@ function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTi
   }
   return {update,reset,cancel};
 }
-module.exports={createGuidance};
+module.exports={createGuidance,matchesBalance};

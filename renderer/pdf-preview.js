@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
 const mergeReview=new URLSearchParams(location.search).get('mode')==='merge';
 document.body.classList.toggle('merge-review',mergeReview);
-let controlsPinned=false,copyTimer,pendingCopy=null,drawnIndex=-1,drawnPages=[],lastDrawnFocus=null;
+let controlsPinned=false,copyTimer,pendingCopy=null,drawnIndex=-1,drawnPages=[],lastDrawnFocus=null,manualFocus=null;
 let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastSize='',guide=null,focusEnabled=true;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
@@ -48,11 +48,12 @@ function markBalances(){
   for(const balance of guide.balances||[]){
     if(pages[1]!==balance.pageOffset+1)continue;
     const rect=valueRect(side,balance.kind,balance.raw);if(!rect)continue;
-    const equal=Math.round(balance.value*100)===Math.round(guide.balance.value*100);
+    if(typeof balance.matches!=='boolean')continue;
+    const equal=balance.matches;
     const area=document.createElement('div');area.className='balance-value '+(equal?'balance-match':'balance-different');
     Object.assign(area.style,{left:(rect.left-base.left-2)+'px',top:(rect.top-base.top-2)+'px',width:(rect.width+4)+'px',height:(rect.height+4)+'px'});surface.append(area);
     const mark=document.createElement('span');mark.className='balance-mark '+(equal?'balance-ok':'balance-warning');
-    mark.textContent=equal?'✓':'!';mark.title=`${equal?'Saldo igual':'Saldo diferente'} de ${guide.balance.address||'saldo da planilha'}`;
+    mark.textContent=equal?'✓':'!';mark.title=`${equal?'Saldo dentro da tolerância de R$ 0,10':'Saldo fora da tolerância de R$ 0,10'} em relação a ${guide.balance.address||'saldo da planilha'}`;
     mark.setAttribute('aria-label',mark.title);
     Object.assign(mark.style,{left:Math.min(base.width-22,rect.right-base.left+5)+'px',top:Math.max(0,rect.top-base.top-3)+'px'});
     surface.append(mark);
@@ -99,23 +100,29 @@ function highlightGross(scroll=false){
     return;
   }
 }
+function effectiveFocus(){return focusEnabled?(manualFocus||guide?.focus):null;}
 function applyFocus(){
   const docs=document.querySelector('.documents');
-  docs.classList.toggle('focus-investment',focusEnabled&&guide?.focus==='investment');
-  docs.classList.toggle('focus-current',focusEnabled&&guide?.focus==='current');
-  sides.forEach((side,i)=>side.classList.toggle('focused',focusEnabled&&guide?.focus===(i===0?'current':'investment')));
-  const compact=!mergeReview&&focusEnabled&&Boolean(guide?.focus)&&!controlsPinned;
+  const focus=effectiveFocus();
+  docs.classList.toggle('focus-investment',focus==='investment');
+  docs.classList.toggle('focus-current',focus==='current');
+  sides.forEach((side,i)=>side.classList.toggle('focused',focus===(i===0?'current':'investment')));
+  const compact=!mergeReview&&Boolean(focus)&&!controlsPinned;
   document.body.classList.toggle('compact',compact);
   $('show-controls').setAttribute('aria-expanded',String(!compact));
   $('compact-position').textContent=$('position').textContent||'Extratos da conta';
 }
 function annotate(scroll=false){highlightGross(scroll);markBalances();}
 function applyGuide(next){
-  const previous=guide;guide=next;applyFocus();
+  const previous=guide;guide=next;
+  if(previous?.index!==guide?.index||JSON.stringify(previous?.focusContext)!==JSON.stringify(guide?.focusContext)||previous?.focus!==guide?.focus)manualFocus=null;
+  applyFocus();
   const hint=$('guide-status');
   hint.hidden=!(guide?.target&&!guide.gross);
   hint.textContent=hint.hidden?'':'Rendimento bruto não identificado de forma única neste extrato. Confira o PDF antes de copiar.';
   if(!guide||guide.index!==index){clearHighlight();return;}
+  if(previous&&previous.index===guide.index&&previous.highlight===guide.highlight&&
+    JSON.stringify([previous.gross,previous.balance,previous.balances])===JSON.stringify([guide.gross,guide.balance,guide.balances]))return;
   const changed=JSON.stringify(previous?.gross)!==JSON.stringify(guide.gross)||previous?.highlight!==guide.highlight||previous?.index!==guide.index;
   if(guide.highlight&&guide.gross){
     const page=guide.gross.pageOffset+1;
@@ -127,7 +134,7 @@ function applyGuide(next){
 $('show-controls').onclick=()=>{controlsPinned=true;applyFocus();};
 const hideControls=document.createElement('button');hideControls.type='button';hideControls.textContent='Recolher';hideControls.className='hide-controls';
 document.querySelector('.toolbar').append(hideControls);hideControls.onclick=()=>{controlsPinned=false;applyFocus();};
-$('focus-mode').onchange=event=>{focusEnabled=event.target.checked;applyFocus();};
+$('focus-mode').onchange=event=>{focusEnabled=event.target.checked;manualFocus=null;applyFocus();};
 async function render(){
   if(!pdf||!pairs.length)return;
   const current=++revision;drawnIndex=-1;clearHighlight();tasks.forEach(task=>{if(task)task.cancel()});textLayers.forEach(layer=>{if(layer)layer.cancel()});updateControls();
@@ -153,7 +160,7 @@ async function render(){
     }));
     if(current===revision){
       drawnIndex=index;drawnPages=[...pages];$('message').textContent='';annotate(Boolean(guide?.highlight&&guide.index===index));
-      const focus=focusEnabled?guide?.focus:null;
+      const focus=effectiveFocus();
       if(focus&&focus!==lastDrawnFocus){
         const surface=sides[focus==='current'?0:1].querySelector('.page-surface');
         if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -169,7 +176,7 @@ function selectPair(value){
   if(!pairs.length||!Number.isInteger(value))return;
   const next=Math.max(0,Math.min(pairs.length-1,value));
   if(initialized&&next===index)return;
-  initialized=true;index=next;pages=[1,1];
+  initialized=true;index=next;pages=[1,1];manualFocus=null;
   if(guide?.index!==index){guide=null;applyFocus();}else if(guide?.highlight&&guide.gross)pages[1]=guide.gross.pageOffset+1;
   sides.forEach(side=>{side.querySelector('.paper-area').scrollTop=0;});
   render();
@@ -182,7 +189,18 @@ $('copy-text').onclick=async()=>{
   const text=window.getSelection()?.toString();if(!text)return;
   try{await navigator.clipboard.writeText(text);}catch{document.execCommand('copy');}
 };
-sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;side.querySelector('.paper-area').scrollTop=0;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;side.querySelector('.paper-area').scrollTop=0;render()}};});
+sides.forEach((side,i)=>{
+  let pointerStart=null;
+  side.addEventListener('pointerdown',event=>{pointerStart={x:event.clientX,y:event.clientY};});
+  side.addEventListener('click',event=>{
+    if(mergeReview||!focusEnabled||!pointerStart||event.target.closest('button,select,input,label'))return;
+    if(Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>5||window.getSelection()?.toString())return;
+    const focus=i===0?'current':'investment';
+    if(effectiveFocus()&&effectiveFocus()!==focus){manualFocus=focus;applyFocus();}
+  });
+  side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;side.querySelector('.paper-area').scrollTop=0;render()}};
+  side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;side.querySelector('.paper-area').scrollTop=0;render()}};
+});
 window.addEventListener('message',async event=>{
   if(event.source!==parent)return;
   if(event.data?.type==='atlas-preview-copied'){copiedFeedback(event.data.result);return;}

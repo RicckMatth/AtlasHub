@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createGuidance}=require('../excel-guidance');
+const {createGuidance,matchesBalance}=require('../excel-guidance');
 const {findGrossGuidance,findBalanceGuidance}=require('../bank-automation');
 function setup(){
   let time=10000,callback=null,clipboard=[],messages=[];
@@ -43,11 +43,21 @@ test('identifica os saldos por rótulo e descarta valores ambíguos',()=>{
   assert.deepEqual(values.map(v=>[v.kind,v.value]),[['saldo-atual',114260188.37],['disponivel-resgate',114244444.68]]);
   assert.deepEqual(findBalanceGuidance(['','Saldo Atual = 1,00\nSaldo Atual = 2,00'],{startPage:2,pageCount:1}),[]);
 });
+test('aceita até dez centavos nos dois sentidos e sinaliza diferenças maiores',()=>{
+  assert.equal(matchesBalance(650261.52,650261.55),true);
+  assert.equal(matchesBalance(650261.45,650261.55),true);
+  assert.equal(matchesBalance(650261.65,650261.55),true);
+  assert.equal(matchesBalance(650261.44,650261.55),false);
+  assert.equal(matchesBalance(650261.66,650261.55),false);
+  assert.equal(matchesBalance(-1.10,-1),true);
+  assert.equal(matchesBalance(0,null),null);
+});
 test('envia o saldo da planilha para comparação mesmo sem seleção de rendimento',()=>{
   const s=setup();s.entry.pairs[0].balanceGuidance=[{kind:'saldo-atual',value:10}];
   s.controller.update(s.entry,{...s.event,target:false,balance:10,balanceAddress:'I52'});
   assert.deepEqual(s.messages.at(-1)[1].balance,{value:10,address:'I52'});
   assert.equal(s.messages.at(-1)[1].balances[0].value,10);assert.deepEqual(s.clipboard,[]);
+  assert.equal(s.messages.at(-1)[1].balances[0].matches,true);
 });
 test('não copia para outra conta ou quando desativado',()=>{
   const s=setup();s.entry.autoCopy=false;s.controller.update(s.entry,s.event);assert.equal(s.pending(),false);
