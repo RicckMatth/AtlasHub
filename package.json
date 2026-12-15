@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -35,7 +35,8 @@
       "workspace-viewer.js",
       "workbook-detection.js",
       "filter-dialog.js",
-      "excel-active-sheet.ps1"
+      "excel-active-sheet.ps1",
+      "excel-guidance.js"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"

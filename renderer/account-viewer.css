@@ -11,3 +11,8 @@ header>div:first-child{min-width:0;flex:1}
 #change-pdf:hover{background:#e9f3ec}
 #change-pdf:disabled{opacity:.55;cursor:wait}
 #viewer-message{padding:8px 22px;background:#e3f0e6;color:#304438;flex:none}
+
+.auto-copy{display:flex;align-items:center;gap:5px;font-size:12px;color:#41614c;white-space:nowrap}
+.auto-copy input{accent-color:#286246}
+#viewer-message[hidden]{display:none!important}
+@media(max-width:850px){.viewer-actions{flex-wrap:wrap;justify-content:flex-end}header{padding:10px 14px}}

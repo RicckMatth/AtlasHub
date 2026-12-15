@@ -328,6 +328,21 @@ async function inspectPdfCandidate(file){
     return {pages:doc.numPages,hasCurrent:/Conta\s+corrente|Extrato de Conta Corrente/i.test(text),hasInvestment:/Investimentos\s*[-–]?\s*Fundos|Consultas\s*[-–]\s*Investimentos/i.test(text)};
   }finally{await doc.destroy();}
 }
+// A gross yield is safe to copy only when the statement has one unambiguous value.
+function findGrossGuidance(pages,document){
+  const hits=[];
+  for(let offset=0;offset<document.pageCount;offset++){
+    const text=pages[document.startPage-1+offset]||'';
+    for(const line of text.split(/\r?\n/)){
+      const label=line.match(/Rendimento\s+Bruto\s*(?:\(\s*\+\s*\))?/i);
+      if(!label)continue;
+      const amount=line.slice(label.index+label[0].length).match(/-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2}/);
+      if(amount)hits.push({pageOffset:offset,raw:amount[0],value:money(amount[0])});
+    }
+  }
+  if(!hits.length||new Set(hits.map(x=>x.raw)).size!==1)return null;
+  return hits[0];
+}
 async function indexAccountPdf(file){
   const pages=await pdfText(file),groups=new Map();let previous=null;
   pages.forEach((text,i)=>{
@@ -342,6 +357,6 @@ async function indexAccountPdf(file){
       previous.doc.pageCount++;previous.end++;
     }else previous=null;
   });
-  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]]}));
+  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0])}));
 }
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount};
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount,findGrossGuidance};

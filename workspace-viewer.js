@@ -3,9 +3,11 @@ const {spawn}=require('child_process');
 const bank=require('./bank-automation');
 const {containsAccountName,hasAccountSheets}=require('./workbook-detection');
 
-module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,shell,config,saveConfig,isAuthorizedFile}){
+module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile}){
   const filterDialogs=require('./filter-dialog')({ipcMain,dialog,BrowserWindow});
   const viewers=new Map();
+  const guidance=require('./excel-guidance').createGuidance({writeClipboard:text=>{if(!clipboard)throw new Error('Clipboard indisponível');clipboard.writeText(text);}});
+  let lastInteraction=null;
   const samePath=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
   function accountFromSheet(name){const match=String(name||'').match(/\d[\d.]*\s*[-–]\s*[0-9X]/i);return match?bank.normalizeAccount(match[0]):'';}
   ipcMain.handle('configure-account-viewer',async(_,id)=>{
@@ -27,10 +29,10 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length)throw new Error('Não encontrei pares completos de conta corrente e aplicação no PDF.');
     for(const entry of viewers.values())if(entry.id===id&&!entry.win.isDestroyed())entry.win.close();
     const win=new BrowserWindow({width:1250,height:820,minWidth:760,minHeight:500,show:false,title:`Consulta de contas · ${displayName}`,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
-    const entry={id,win,pairs,settings,watcher:null,seenOpen:openBooks?.has(normalized(settings.workbook))||false,state:{status:'waiting',index:-1}};viewers.set(win.webContents.id,entry);
+    const entry={id,win,pairs,settings,watcher:null,autoCopy:true,seenOpen:openBooks?.has(normalized(settings.workbook))||false,state:{status:'waiting',index:-1}};viewers.set(win.webContents.id,entry);
     const senderId=win.webContents.id;
     if(lastExcelState)updateViewer(entry,lastExcelState);
-    win.once('ready-to-show',()=>win.show());win.on('closed',()=>{viewers.delete(senderId);entry.watcher?.kill();});
+    win.once('ready-to-show',()=>win.show());win.on('closed',()=>{guidance.reset(entry);viewers.delete(senderId);entry.watcher?.kill();});
     const openError=openWorkbook?await shell.openPath(settings.workbook):'';
     if(openError)win.webContents.once('did-finish-load',()=>win.webContents.send('account-viewer-state',{status:'open-error',index:-1}));
     win.loadFile(path.join(__dirname,'renderer','account-viewer.html'));return true;
@@ -44,7 +46,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   async function viewerPayload(entry){
     return {
       pairs:entry.pairs,bytes:new Uint8Array(await fs.promises.readFile(entry.settings.pdf)),
-      workbook:path.basename(entry.settings.workbook),pdf:entry.settings.pdf,state:entry.state
+      workbook:path.basename(entry.settings.workbook),pdf:entry.settings.pdf,state:entry.state,guide:entry.currentGuide||null
     };
   }
   ipcMain.handle('account-viewer-init',async event=>{
@@ -60,9 +62,17 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     const bytes=new Uint8Array(await fs.promises.readFile(pdf));
     if(entry.win.isDestroyed())return null;
     // Keep the current document intact until the replacement has been validated and read.
-    entry.settings={...entry.settings,pdf};entry.pairs=pairs;
+    guidance.reset(entry);entry.settings={...entry.settings,pdf};entry.pairs=pairs;
     if(lastExcelState)updateViewer(entry,lastExcelState);
-    return {pairs,bytes,workbook:path.basename(entry.settings.workbook),pdf,state:entry.state};
+    if(lastInteraction)guidance.update(entry,lastInteraction);
+    return {pairs,bytes,workbook:path.basename(entry.settings.workbook),pdf,state:entry.state,guide:entry.currentGuide||null};
+  });
+  ipcMain.handle('account-viewer-auto-copy',async(event,enabled)=>{
+    const entry=viewers.get(event.sender.id);if(!entry)return false;
+    entry.autoCopy=enabled===true;guidance.cancel(entry);
+    // Enabling waits for the next selection change.
+    entry.lastCopiedKey=entry.selectionGuideKey||null;
+    return entry.autoCopy;
   });
   let monitor=null,busy=false,lastExcelState=null,openBooks=null,stopping=false,monitorMode='iniciando';
   const offered=new Set();
@@ -83,6 +93,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     let status=state.status,index=-1;
     if(status==='active'){if(!samePath(state.workbook,entry.settings.workbook))status='other-workbook';else{index=entry.pairs.findIndex(p=>p.accountKey===accountFromSheet(state.sheet));status=index<0?'no-match':'matched';}}
     entry.state={status,index,sheet:state.sheet||''};
+    if(status!=='matched')guidance.reset(entry);
     if(!entry.win.isDestroyed())entry.win.webContents.send('account-viewer-state',entry.state);
   }
   async function choosePdf(parent=null){
@@ -170,6 +181,11 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
       diagnostics.signalAt=message.at;diagnostics.source=message.eventName;return;
     }
     if(message.kind==='books'){receiveBooks(message.workbooks);return;}
+    if(message.kind==='interaction'){
+      lastInteraction=message;
+      for(const entry of viewers.values())guidance.update(entry,message);
+      return;
+    }
     const state=message;
     if(!state.status)return;
     lastExcelState=state;

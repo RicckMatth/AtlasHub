@@ -1,12 +1,16 @@
 const frame=document.getElementById('preview'),status=document.getElementById('status');
-let initial=null,state={status:'waiting',index:-1},ready=false,lastSentIndex=null;
+let initial=null,state={status:'waiting',index:-1},ready=false,lastSentIndex=null,guide=null,noticeTimer,lastGuideSent='';
 function display(){
   const labels={'waiting':'Aguardando Excel…','no-excel':'Abra o Excel com a planilha configurada','no-workbook':'Nenhuma pasta de trabalho ativa','other-workbook':'Outra planilha está ativa','no-match':'Conta sem par identificado no PDF','watcher-error':'Não foi possível acompanhar o Excel','open-error':'Abra a planilha manualmente no Excel','unsupported':'Acompanhamento disponível no Windows'};
   status.textContent=state.status==='matched'?`Acompanhando · ${state.sheet}`:(labels[state.status]||'Aguardando Excel…');
   if(ready&&state.status==='matched'&&lastSentIndex!==state.index){lastSentIndex=state.index;frame.contentWindow.postMessage({type:'atlas-preview-select',index:state.index},'*');}
+  if(ready&&state.status==='matched'&&guide&&guide.index===state.index){
+    const signature=JSON.stringify(guide);
+    if(signature!==lastGuideSent){lastGuideSent=signature;frame.contentWindow.postMessage({type:'atlas-preview-guide',guide},'*');}
+  }
   frame.style.visibility=state.status==='matched'?'visible':'hidden';
 }
-window.atlas.onAccountViewerState(next=>{state=next;if(next.status!=='matched')lastSentIndex=null;display()});
+window.atlas.onAccountViewerState(next=>{state=next;if(next.status!=='matched'){lastSentIndex=null;lastGuideSent='';guide=null;}display()});
 window.addEventListener('message',event=>{
   if(event.source!==frame.contentWindow)return;
   if(event.data?.type==='atlas-preview-ready'&&initial){
@@ -17,7 +21,7 @@ window.addEventListener('message',event=>{
   if(event.data?.type==='atlas-preview-error'){status.textContent='Não foi possível exibir o PDF.';}
 });
 function loadDocument(data){
-  initial=data;state=data.state;ready=false;lastSentIndex=null;
+  initial=data;state=data.state;ready=false;lastSentIndex=null;lastGuideSent='';guide=data.guide||null;
   document.getElementById('workbook').textContent=data.workbook;
   const source=document.getElementById('pdf-source');
   source.textContent='PDF: '+data.pdf;source.title=data.pdf;
@@ -36,3 +40,14 @@ change.onclick=async()=>{
   finally{change.disabled=false;}
 };
 window.atlas.accountViewerInit().then(loadDocument).catch(error=>{status.textContent=error.message;});
+
+window.atlas.onAccountViewerGuide(next=>{guide=next;display();});
+window.atlas.onAccountViewerCopied(result=>{
+  const message=document.getElementById('viewer-message');
+  message.hidden=false;message.textContent=result.label+(result.value?' · '+result.value:'');
+  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{message.hidden=true;},4000);
+});
+document.getElementById('auto-copy').onchange=async event=>{
+  try{await window.atlas.setAccountViewerAutoCopy(event.target.checked);}
+  catch{event.target.checked=false;}
+};

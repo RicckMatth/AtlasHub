@@ -61,3 +61,17 @@ PDF recente para confirmação. É possível alterar o PDF antes de abrir a cons
 ou pelo botão **Alterar PDF** na janela dos extratos. A troca vale para a consulta
 atual. Se o arquivo recente não estiver acessível, o Atlas oferece a seleção manual.
 O caminho começa a ser lembrado a partir da primeira unificação feita nesta versão.
+
+### Consulta guiada pelo Excel
+
+Na janela de extratos, **Foco automático** ajusta a largura dos painéis conforme a
+posição de rolagem do Excel. Ao selecionar uma célula sob o cabeçalho
+“Rendimento acumulado do dia”, o Atlas procura o rendimento bruto no extrato
+de aplicação da conta ativa e destaca o valor em azul. Com **Copiar automaticamente**
+ativado, uma seleção estável por dois segundos copia o valor formatado para a
+área de transferência. A cópia é cancelada se a seleção mudar ou o Excel perder
+o foco. Valores ausentes ou ambíguos exigem conferência manual. O Atlas não
+preenche células nem calcula rendimento diário a partir do resumo mensal.
+
+A identificação de cabeçalhos considera as primeiras 160 linhas e 30 colunas
+da aba. O PDF precisa conter texto selecionável e o rótulo “Rendimento Bruto”.

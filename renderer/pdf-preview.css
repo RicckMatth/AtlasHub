@@ -21,3 +21,14 @@ body{height:100dvh}
 .textLayer span.markedContent{top:0;height:0}
 .textLayer span[role="img"]{user-select:none;cursor:default}
 .textLayer br::selection{background:transparent}
+
+.focus-toggle{display:flex;align-items:center;gap:5px;letter-spacing:0;font-size:12px;white-space:nowrap}
+.focus-toggle input{accent-color:#286246}
+.documents.focus-investment{grid-template-columns:minmax(0, .8fr) minmax(0, 2.2fr)}
+.documents.focus-current{grid-template-columns:minmax(0, 2.2fr) minmax(0, .8fr)}
+.document.focused{border-color:#79a88b;box-shadow:0 0 0 2px #9bc4a740}
+.pdf-value-highlight{position:absolute;z-index:3;pointer-events:none;background:#3688ff42;border:1px solid #2879ef;border-radius:3px;box-shadow:0 0 0 3px #3988ff24}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+#guide-status{margin:0;padding:8px 16px;background:#fff3d8;color:#70511d;font-size:12px;flex:none}
+#guide-status[hidden]{display:none}

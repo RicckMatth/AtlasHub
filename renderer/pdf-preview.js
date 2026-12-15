@@ -3,7 +3,7 @@ import * as pdfjs from './pdf.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
 const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
-let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastWidth=0;
+let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastWidth=0,guide=null,focusEnabled=true;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
@@ -12,6 +12,57 @@ function updateControls(){
     side.querySelector('.page-label').textContent=`Página ${pages[i]} de ${doc.pageCount}`;
     side.querySelector('.prev-page').disabled=pages[i]<=1;side.querySelector('.next-page').disabled=pages[i]>=doc.pageCount;});
 }
+function clearHighlight(){
+  sides.forEach(side=>side.querySelectorAll('.pdf-value-highlight').forEach(node=>node.remove()));
+}
+function highlightGross(scroll=false){
+  clearHighlight();
+  if(!guide?.highlight||guide.index!==index||!guide.gross||pages[1]!==guide.gross.pageOffset+1)return;
+  const side=sides[1],surface=side.querySelector('.page-surface'),layer=side.querySelector('.textLayer');
+  const spans=[...layer.querySelectorAll('span')].filter(el=>el.firstChild?.nodeType===Node.TEXT_NODE&&el.textContent.trim());
+  const items=spans.map(el=>({el,rect:el.getBoundingClientRect(),text:el.textContent}));
+  // PDF text can be split across several spans. Match the label and amount on the same line.
+  for(const anchor of items){
+    if(!/rendimento|bruto/i.test(anchor.text))continue;
+    const row=items.filter(item=>Math.abs(item.rect.top-anchor.rect.top)<Math.max(3,anchor.rect.height*.55))
+      .sort((a,b)=>a.rect.left-b.rect.left);
+    if(!/rendimento\s*bruto/i.test(row.map(item=>item.text.trim()).join(' ')))continue;
+    const candidate=row.find(item=>item.text.includes(guide.gross.raw)&&item.rect.left>=anchor.rect.left-2);
+    if(!candidate)continue;
+    const start=candidate.text.indexOf(guide.gross.raw),range=document.createRange();
+    range.setStart(candidate.el.firstChild,start);range.setEnd(candidate.el.firstChild,start+guide.gross.raw.length);
+    const rect=range.getBoundingClientRect(),base=surface.getBoundingClientRect();
+    if(!rect.width||!rect.height)continue;
+    const mark=document.createElement('div');mark.className='pdf-value-highlight';mark.setAttribute('aria-hidden','true');
+    Object.assign(mark.style,{left:(rect.left-base.left-2)+'px',top:(rect.top-base.top-2)+'px',
+      width:(rect.width+4)+'px',height:(rect.height+4)+'px'});surface.append(mark);
+    if(scroll){
+      const area=side.querySelector('.paper-area'),areaRect=area.getBoundingClientRect();
+      area.scrollTo({top:area.scrollTop+rect.top-areaRect.top-area.clientHeight/2+rect.height/2,behavior:'auto'});
+    }
+    return;
+  }
+}
+function applyFocus(){
+  const docs=document.querySelector('.documents');
+  docs.classList.toggle('focus-investment',focusEnabled&&guide?.focus==='investment');
+  docs.classList.toggle('focus-current',focusEnabled&&guide?.focus==='current');
+  sides.forEach((side,i)=>side.classList.toggle('focused',focusEnabled&&guide?.focus===(i===0?'current':'investment')));
+}
+function applyGuide(next){
+  const previous=guide;guide=next;applyFocus();
+  const hint=$('guide-status');
+  hint.hidden=!(guide?.target&&!guide.gross);
+  hint.textContent=hint.hidden?'':'Rendimento bruto não identificado de forma única neste extrato. Confira o PDF antes de copiar.';
+  if(!guide||guide.index!==index){clearHighlight();return;}
+  const changed=JSON.stringify(previous?.gross)!==JSON.stringify(guide.gross)||previous?.highlight!==guide.highlight||previous?.index!==guide.index;
+  if(guide.highlight&&guide.gross){
+    const page=guide.gross.pageOffset+1;
+    if(page>=1&&page<=pairs[index].documents[1].pageCount&&pages[1]!==page){pages[1]=page;render();return;}
+    highlightGross(changed);
+  }else clearHighlight();
+}
+$('focus-mode').onchange=event=>{focusEnabled=event.target.checked;applyFocus();};
 async function render(){
   if(!pdf||!pairs.length)return;
   const current=++revision;tasks.forEach(task=>{if(task)task.cancel()});textLayers.forEach(layer=>{if(layer)layer.cancel()});updateControls();
@@ -29,7 +80,7 @@ async function render(){
       const layer=new pdfjs.TextLayer({textContentSource:content,container:text,viewport});textLayers[i]=layer;
       await Promise.all([task.promise,layer.render()]);
     }));
-    if(current===revision){$('message').textContent='';notify('atlas-preview-rendered');}
+    if(current===revision){$('message').textContent='';highlightGross(Boolean(guide?.highlight&&guide.index===index));notify('atlas-preview-rendered');}
   }catch(error){if(error?.name==='RenderingCancelledException'||current!==revision)return;$('message').textContent='Não foi possível exibir a prévia.';notify('atlas-preview-error');}
 }
 function selectPair(value){
@@ -37,6 +88,7 @@ function selectPair(value){
   const next=Math.max(0,Math.min(pairs.length-1,value));
   if(initialized&&next===index)return;
   initialized=true;index=next;pages=[1,1];
+  if(guide?.index!==index){guide=null;applyFocus();}else if(guide?.highlight&&guide.gross)pages[1]=guide.gross.pageOffset+1;
   sides.forEach(side=>{side.querySelector('.paper-area').scrollTop=0;});
   render();
 }
@@ -51,6 +103,7 @@ $('copy-text').onclick=async()=>{
 sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;side.querySelector('.paper-area').scrollTop=0;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;side.querySelector('.paper-area').scrollTop=0;render()}};});
 window.addEventListener('message',async event=>{
   if(event.source!==parent)return;
+  if(event.data?.type==='atlas-preview-guide'){applyGuide(event.data.guide);return;}
   if(event.data?.type==='atlas-preview-select'){pendingIndex=event.data.index;if(pdf&&pairs.length)selectPair(pendingIndex);return;}
   if(event.data?.type!=='atlas-preview-init')return;
   try{

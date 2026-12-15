@@ -12,12 +12,14 @@
     <div class="pair-select"><label for="pair">Par de extratos</label><select id="pair"></select></div>
     <div class="pair-nav"><button id="previous" type="button">← Anterior</button><button id="next" type="button">Próximo →</button></div>
     <span id="position" class="position"></span>
+    <label class="focus-toggle"><input id="focus-mode" type="checkbox" checked> Foco automático</label>
     <button id="copy-text" type="button" disabled>Copiar seleção</button>
   </header>
   <main class="documents">
     <section class="document" data-side="0"><header><span>01 · CONTA CORRENTE</span><b class="filename"></b><div class="pages"><button class="prev-page" type="button" aria-label="Página anterior">←</button><small class="page-label"></small><button class="next-page" type="button" aria-label="Próxima página">→</button></div></header><div class="paper-area" tabindex="0" aria-label="Página da conta corrente"><div class="page-surface"><canvas></canvas><div class="textLayer"></div></div></div></section>
     <section class="document" data-side="1"><header><span>02 · APLICAÇÃO</span><b class="filename"></b><div class="pages"><button class="prev-page" type="button" aria-label="Página anterior">←</button><small class="page-label"></small><button class="next-page" type="button" aria-label="Próxima página">→</button></div></header><div class="paper-area" tabindex="0" aria-label="Página da aplicação"><div class="page-surface"><canvas></canvas><div class="textLayer"></div></div></div></section>
   </main>
+  <p id="guide-status" role="status" hidden></p>
   <p id="message" role="status">Carregando os extratos…</p>
   <script type="module" src="preview.js"></script>
 </body>

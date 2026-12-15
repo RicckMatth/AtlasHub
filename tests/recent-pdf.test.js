@@ -22,6 +22,7 @@ async function scenario(actions,hasRecent=true){
   const fakeRequire=name=>{
     if(name==='child_process')return {spawn:()=>child};
     if(name==='./filter-dialog')return ()=>filters;
+    if(name==='./excel-guidance')return require('../excel-guidance');
     if(name==='./bank-automation')return {normalizeAccount:x=>x,indexAccountPdf:async file=>{indexed.push(file);return [{accountKey:'123-4',documents:[]}];}};
     if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true};
     return require(name);
