@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $last = ''
+$lastBook = ''; $hasAccounts = $false
 while ($true) {
   $excel = $null; $book = $null; $sheet = $null
   try {
@@ -8,9 +9,18 @@ while ($true) {
     $book = $excel.ActiveWorkbook
     $sheet = $excel.ActiveSheet
     if ($book -and $sheet) {
-      $state = @{ workbook = [string]$book.FullName; sheet = [string]$sheet.Name; status = 'active' }
+      $bookPath = [string]$book.FullName
+      if ($bookPath -ne $lastBook) {
+        $hasAccounts = $false
+        foreach ($tab in $book.Worksheets) {
+          try { if ([string]$tab.Name -match '\d[\d.]*\s*[-–]\s*[0-9X]') { $hasAccounts = $true; break } }
+          finally { if ($null -ne $tab) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($tab) } }
+        }
+        $lastBook = $bookPath
+      }
+      $state = @{ workbook = $bookPath; sheet = [string]$sheet.Name; hasAccounts = $hasAccounts; status = 'active' }
     } else { $state = @{ status = 'no-workbook' } }
-  } catch { $state = @{ status = 'no-excel' } }
+  } catch { $lastBook = ''; $state = @{ status = 'no-excel' } }
   finally {
     foreach ($obj in @($sheet, $book, $excel)) {
       if ($null -ne $obj) { try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($obj) } catch {} }

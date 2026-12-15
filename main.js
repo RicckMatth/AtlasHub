@@ -17,7 +17,7 @@ function registerPdfPreviewProtocol(){
     try{const data=await fs.promises.readFile(file);const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':/\.m?js$/.test(name)?'text/javascript; charset=utf-8':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}})}catch{return new Response('Not found',{status:404})}
   });
 }
-require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,config,saveConfig,isAuthorizedFile});
+const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,config,saveConfig,isAuthorizedFile});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);
@@ -132,5 +132,7 @@ ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=awa
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});
-app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');createWindow();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');createWindow();accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
+
+app.on('before-quit',()=>accountAutomation.stop());
