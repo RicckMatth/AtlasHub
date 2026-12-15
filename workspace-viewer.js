@@ -27,7 +27,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     }
     const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length)throw new Error('Não encontrei pares completos de conta corrente e aplicação no PDF.');
     const win=new BrowserWindow({width:1250,height:820,minWidth:760,minHeight:500,show:false,title:`Consulta de contas · ${displayName}`,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
-    const entry={id,win,pairs,settings,watcher:null,state:{status:'waiting',index:-1}};viewers.set(win.webContents.id,entry);
+    const entry={id,win,pairs,settings,watcher:null,seenOpen:openBooks?.has(normalized(settings.workbook))||false,state:{status:'waiting',index:-1}};viewers.set(win.webContents.id,entry);
     const senderId=win.webContents.id;
     if(lastExcelState)updateViewer(entry,lastExcelState);
     win.once('ready-to-show',()=>win.show());win.on('closed',()=>{viewers.delete(senderId);entry.watcher?.kill();});
@@ -42,7 +42,21 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     return openViewer(id,{workbook:workspace.accountViewer.workbook,pdf},true,workspace.name,true);
   });
   ipcMain.handle('account-viewer-init',async event=>{const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');return {pairs:entry.pairs,bytes:new Uint8Array(await fs.promises.readFile(entry.settings.pdf)),workbook:path.basename(entry.settings.workbook),state:entry.state};});
-  let monitor=null,busy=false,lastExcelState=null;const offered=new Set();
+  let monitor=null,busy=false,lastExcelState=null,openBooks=null,stopping=false,monitorMode='iniciando';
+  const offered=new Set();
+  let diagnostics={mode:'iniciando',signalAt:null,stateAt:null,recognizedAt:null,promptAt:null,source:'',recognitionMs:null,signalLatencyMs:null};
+  const normalized=file=>path.resolve(file).toLowerCase();
+  function receiveBooks(files){
+    if(!Array.isArray(files))return;
+    openBooks=new Set(files.filter(Boolean).map(normalized));
+    for(const entry of viewers.values()){
+      const key=normalized(entry.settings.workbook);
+      if(openBooks.has(key))entry.seenOpen=true;
+      else if(entry.seenOpen&&!entry.win.isDestroyed())entry.win.close();
+    }
+    for(const key of checks.keys())if(!openBooks.has(key))checks.delete(key);
+    for(const key of offered)if(!openBooks.has(key))offered.delete(key);
+  }
   function updateViewer(entry,state){
     let status=state.status,index=-1;
     if(status==='active'){if(!samePath(state.workbook,entry.settings.workbook))status='other-workbook';else{index=entry.pairs.findIndex(p=>p.accountKey===accountFromSheet(state.sheet));status=index<0?'no-match':'matched';}}
@@ -59,9 +73,11 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   async function offer(state,manual=false){
     if(busy||!state?.workbook||(!manual&&(!state.hasAccounts||offered.has(state.workbook.toLowerCase()))))return false;
     const key=state.workbook.toLowerCase();offered.add(key);busy=true;
+    diagnostics.promptAt=Date.now();
     try{
       if(!manual&&!await filterDialogs.show('offer',{workbook:path.basename(state.workbook)}))return false;
       const pdf=await choosePdf();if(!pdf)return false;
+      if(openBooks&&!openBooks.has(normalized(state.workbook)))return false;
       await openViewer(`auto:${key}`,{workbook:state.workbook,pdf},false,path.basename(state.workbook),true);
       return true;
     }catch(error){
@@ -78,27 +94,102 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     return offer(lastExcelState,true);
   });
   const checks=new Map();
+  function recognized(state){
+    diagnostics.recognizedAt=Date.now();
+    void offer({...state,hasAccounts:true});
+  }
   function recognize(state){
-    if(containsAccountName(state.sheet)){void offer({...state,hasAccounts:true});return;}
-    const key=state.workbook.toLowerCase();
-    if(!checks.has(key)){
-      const check=hasAccountSheets(state.workbook).catch(()=>false);
-      checks.set(key,check);
-      // Recheck after a transient failure or when the workbook is reopened.
-      check.then(found=>{if(!found)checks.delete(key);});
+    if(containsAccountName(state.sheet)){recognized(state);return;}
+    const key=normalized(state.workbook),now=Date.now();
+    let cached=checks.get(key);
+    if(!cached||cached.expires<now){
+      const started=Date.now();
+      const promise=hasAccountSheets(state.workbook).then(found=>({found,failed:false}),()=>({found:false,failed:true}));
+      cached={promise,expires:now+60000};checks.set(key,cached);
+      promise.then(result=>{
+        if(checks.get(key)!==cached)return;
+        cached.expires=Date.now()+(result.failed?2000:60000);
+        diagnostics.recognitionMs=Date.now()-started;
+      });
     }
-    checks.get(key).then(found=>{
-      if(found&&lastExcelState?.status==='active'&&samePath(lastExcelState.workbook,state.workbook))
-        void offer({...lastExcelState,hasAccounts:true});
+    cached.promise.then(result=>{
+      if(result.found&&lastExcelState?.status==='active'&&samePath(lastExcelState.workbook,state.workbook))recognized(lastExcelState);
     });
+  }
+  function receive(message){
+    if(message.kind==='monitor'){
+      monitorMode=message.mode==='events'?'Eventos do Excel + reserva':'Monitor de reserva';
+      diagnostics.mode=monitorMode;return;
+    }
+    if(message.kind==='signal'){
+      diagnostics.signalAt=message.at;diagnostics.source=message.eventName;return;
+    }
+    if(message.kind==='books'){receiveBooks(message.workbooks);return;}
+    const state=message;
+    if(!state.status)return;
+    lastExcelState=state;
+    diagnostics.stateAt=state.at||Date.now();
+    if(state.source){
+      diagnostics.source=state.source;
+      diagnostics.signalLatencyMs=state.source!=='reserve'&&diagnostics.signalAt&&diagnostics.stateAt>=diagnostics.signalAt
+        ?diagnostics.stateAt-diagnostics.signalAt:null;
+    }
+    for(const entry of viewers.values())updateViewer(entry,state);
+    if(state.status==='no-excel'&&openBooks===null){offered.clear();checks.clear();}
+    if(state.status==='active')recognize(state);
+  }
+  function launch(executable,args,mode){
+    monitorMode=mode;diagnostics.mode=mode;
+    const child=spawn(executable,args,{windowsHide:true,stdio:['pipe','pipe','pipe']});
+    monitor=child;
+    let pending='',stderr='';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data',chunk=>{
+      pending+=chunk;const lines=pending.split(/\r?\n/);pending=lines.pop();
+      for(const line of lines){try{receive(JSON.parse(line));}catch{}}
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-1000);});
+    child.on('error',()=>{});
+    child.on('close',()=>{
+      if(monitor!==child)return;
+      monitor=null;
+      if(stopping)return;
+      if(mode==='Monitor PowerShell'){
+        diagnostics.mode='Monitor indisponível';
+        return;
+      }
+      launchFallback();
+    });
+  }
+  function launchFallback(){
+    const script=fs.readFileSync(path.join(__dirname,'excel-active-sheet.ps1'),'utf8');
+    launch('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],'Monitor PowerShell');
   }
   function start(){
     if(process.platform!=='win32'||monitor)return;
-    const script=fs.readFileSync(path.join(__dirname,'excel-active-sheet.ps1'),'utf8');
-    monitor=spawn('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,stdio:['ignore','pipe','pipe']});
-    let pending='';monitor.stdout.setEncoding('utf8');monitor.stdout.on('data',chunk=>{pending+=chunk;const lines=pending.split(/\r?\n/);pending=lines.pop();for(const line of lines){try{const state=JSON.parse(line);lastExcelState=state;for(const entry of viewers.values())updateViewer(entry,state);if(state.status==='no-excel'){offered.clear();checks.clear();}if(state.status==='active')recognize(state);}catch{}}});
-    monitor.stderr.resume();monitor.on('error',()=>{});monitor.on('exit',()=>{monitor=null;});
+    stopping=false;
+    const native=process.resourcesPath?path.join(process.resourcesPath,'ExcelMonitor.exe'):path.join(__dirname,'native','ExcelMonitor.exe');
+    if(fs.existsSync(native))launch(native,[],'Monitor nativo conectando');
+    else {
+      const development=path.join(__dirname,'native','ExcelMonitor.exe');
+      if(fs.existsSync(development))launch(development,[],'Monitor nativo conectando');
+      else launchFallback();
+    }
   }
-  function stop(){monitor?.kill();for(const entry of viewers.values())entry.watcher?.kill();}
+  ipcMain.handle('excel-monitor-diagnostics',async()=>{
+    const d=diagnostics;
+    const lines=[
+      `Monitor: ${d.mode}`,
+      `Estado do Excel: ${lastExcelState?.status||'aguardando'}`,
+      `Último sinal: ${d.source||'consulta de reserva'}`,
+      `Sinal até leitura do Excel: ${d.signalLatencyMs==null?'Ainda não medido':d.signalLatencyMs+' ms'}`,
+      `Leitura de metadados da planilha: ${d.recognitionMs==null?'Ainda não medido':d.recognitionMs+' ms'}`,
+      `Última sugestão: ${d.promptAt?new Date(d.promptAt).toLocaleTimeString('pt-BR'):'Ainda não exibida'}`,
+      'Os tempos começam quando o Excel disponibiliza o evento ou os dados ao Atlas.'
+    ];
+    await dialog.showMessageBox({type:'info',title:'Diagnóstico do Excel',message:'Acompanhamento do Excel',detail:lines.join('\n'),buttons:['Fechar']});
+  });
+  function stop(){stopping=true;monitor?.kill();for(const entry of viewers.values())entry.watcher?.kill();}
   return {start,stop};
 };

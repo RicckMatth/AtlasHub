@@ -38,3 +38,17 @@ O instalador NSIS é por usuário, permite escolher a pasta de instalação e cr
 ## Dados locais
 
 Áreas de trabalho, fluxos, notas, categorias e preferências são guardados no diretório de dados do Atlas Hub do perfil atual. Cópias de trabalho ficam em `Trabalhos`; backups ficam em `Backups`. O aplicativo não solicita privilégios de administrador e não empacota editores próprios de PDF ou planilha.
+
+## Acompanhamento do Excel (Windows)
+
+O instalador inclui um monitor local .NET Framework que acompanha eventos de abertura,
+ativação e fechamento do Excel. Uma verificação periódica mantém o acompanhamento quando
+os eventos não estão disponíveis. A janela de extratos é fechada após a confirmação de
+que a pasta de trabalho deixou de estar aberta. O Atlas não salva nem fecha a planilha.
+
+Em **Automações → Diagnóstico do Excel**, é possível consultar o modo do monitor e os
+tempos observados. O monitor usa a instância do Excel registrada no COM do Windows.
+Instâncias independentes do Excel podem exigir acompanhamento adicional.
+
+Para gerar o instalador no Windows, execute `npm run dist`. O comando compila o
+monitor com o compilador do .NET Framework 4 antes de empacotar o aplicativo.

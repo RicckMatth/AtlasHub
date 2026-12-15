@@ -1,13 +1,17 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis --publish never",
     "dist:portable": "electron-builder --win portable",
-    "dist:fast": "electron-builder --win dir"
+    "dist:fast": "electron-builder --win dir",
+    "build:monitor": "powershell.exe -NoProfile -File native/build-monitor.ps1",
+    "predist": "npm run build:monitor",
+    "predist:portable": "npm run build:monitor",
+    "predist:fast": "npm run build:monitor"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -47,6 +51,12 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Atlas Hub",
       "runAfterFinish": true
-    }
+    },
+    "extraResources": [
+      {
+        "from": "native/ExcelMonitor.exe",
+        "to": "ExcelMonitor.exe"
+      }
+    ]
   }
 }
