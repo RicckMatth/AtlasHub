@@ -1,0 +1,17 @@
+/* Modal surfaces fill the Electron viewport at every window size. */
+html,body{width:100%;height:100%;margin:0}
+.modal-backdrop:not([hidden]){
+  position:fixed!important;inset:0!important;display:block!important;
+  width:100%!important;height:100%!important;padding:0!important;
+  backdrop-filter:none!important;overflow:hidden!important;
+}
+.modal-backdrop[hidden]{display:none!important}
+.modal-backdrop>.bank-dialog,.modal-backdrop>.flow-dialog,.modal-backdrop>.modal-card{
+  position:absolute!important;inset:0!important;
+  width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;
+  min-width:0!important;min-height:0!important;margin:0!important;border:0!important;
+  border-radius:0!important;box-shadow:none!important;transform:none!important;
+}
+.bank-dialog,.flow-dialog{overflow:hidden}
+.bank-comparison,.bank-comparison iframe{min-height:0}
+.modal-card{overflow:auto}
