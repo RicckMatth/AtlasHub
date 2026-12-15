@@ -113,3 +113,29 @@
 .bank-comparison-head p{margin:0;color:#697b70;font-size:11px;overflow-wrap:anywhere}
 .bank-comparison-head .button{flex:none}.bank-comparison-status{margin:0;padding:8px 24px;color:#526b5b;font-size:11px}
 .bank-comparison iframe{flex:1;min-height:0;width:100%;border:0;background:#edf2ee}
+
+/* Full-window work surfaces, including on large desktop displays. */
+.modal-backdrop{padding:0;backdrop-filter:none}
+.modal-backdrop>.modal-card,.modal-backdrop>.flow-dialog,.modal-backdrop>.bank-dialog{
+  width:100%;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;box-shadow:none;
+}
+.modal-card{padding:24px 32px;background:#f8faf8;scrollbar-gutter:stable}
+.modal-card>.modal-header{position:sticky;top:-24px;z-index:2;margin:-24px -32px 24px;padding:22px 32px;background:#fff;border-bottom:1px solid #dfe7e1}
+.modal-card>.modal-actions{position:sticky;bottom:-24px;padding:16px 0;margin-top:24px;background:#f8faf8;border-top:1px solid #dfe7e1}
+.modal-card .field-label{font-size:12px;line-height:1.5}
+.modal-card input,.modal-card select,.modal-card textarea{font-size:13px}
+.modal-card textarea{min-height:180px;resize:vertical}
+.modal-card .button,.bank-dialog .button{font-size:12px;min-height:38px}
+.bank-header{flex:none;padding:18px 24px}
+.bank-header h2{font-size:22px}.bank-header p{font-size:12px}
+.bank-review-main{overflow:hidden;padding-bottom:0}
+#bankSheetReview{flex:1;min-height:0;overflow:auto;padding-bottom:16px}
+.bank-review-actions{flex:none;margin-top:0;padding:14px 0;background:#f7f9f7;border-top:1px solid #dfe7e1}
+.bank-comparison-head{padding:12px 24px}.bank-comparison-status{padding:8px 24px}
+.icon-button{min-width:36px;min-height:36px}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #327653;outline-offset:3px}
+.nav-item{min-height:44px}.nav-item.active{box-shadow:inset 3px 0 #327653;background:#e5f0e8}
+.button:disabled{cursor:default;opacity:.5;transform:none;box-shadow:none}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:#f0f4f1}::-webkit-scrollbar-thumb{background:#bdcbc1;border:2px solid #f0f4f1;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#91a997}
+@media(max-width:760px){.modal-card{padding:18px}.modal-card>.modal-header{top:-18px;margin:-18px -18px 18px;padding:18px}.modal-card>.modal-actions{bottom:-18px}.bank-header{padding:14px 18px}.bank-comparison-head{padding:12px 18px}.bank-comparison-head .button{white-space:normal}.bank-review-actions{bottom:auto}.bank-review-actions .button{white-space:normal}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
