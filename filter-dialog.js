@@ -5,7 +5,7 @@ module.exports=function createFilterDialogs({ipcMain,dialog,BrowserWindow}){
   const sessions=new Map();
   function show(kind,data={}){
     return new Promise(resolve=>{
-      const win=new BrowserWindow({width:kind==='offer'?540:760,height:kind==='offer'?340:590,resizable:kind!=='offer',minWidth:kind==='offer'?540:620,minHeight:kind==='offer'?340:440,frame:false,show:false,alwaysOnTop:true,backgroundColor:'#f5f8f5',webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
+      const win=new BrowserWindow({width:kind==='offer'?560:780,height:kind==='offer'?410:680,resizable:kind!=='offer',minWidth:kind==='offer'?560:620,minHeight:kind==='offer'?410:460,frame:false,show:false,alwaysOnTop:true,backgroundColor:'#f5f8f5',webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
       const sender=win.webContents.id,session={win,kind,data,resolve,files:[]};sessions.set(sender,session);
       win.on('closed',()=>{sessions.delete(sender);resolve(null)});win.once('ready-to-show',()=>{win.show();win.focus()});
       win.loadFile(path.join(__dirname,'renderer','filter-dialog.html'));

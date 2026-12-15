@@ -3,7 +3,7 @@ import * as pdfjs from './pdf.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
 const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
-let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],revision=0,resizeTimer;
+let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
@@ -14,18 +14,20 @@ function updateControls(){
 }
 async function render(){
   if(!pdf||!pairs.length)return;
-  const current=++revision;tasks.forEach(task=>{if(task)task.cancel()});updateControls();
+  const current=++revision;tasks.forEach(task=>{if(task)task.cancel()});textLayers.forEach(layer=>{if(layer)layer.cancel()});updateControls();
   try{
     await Promise.all(sides.map(async(side,i)=>{
       const doc=pairs[index].documents[i],page=await pdf.getPage(doc.startPage+pages[i]-1);
       if(current!==revision)return;
-      const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas');
+      const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas'),surface=side.querySelector('.page-surface'),text=side.querySelector('.textLayer');
       const original=page.getViewport({scale:1}),width=Math.max(100,area.clientWidth-24);
       const viewport=page.getViewport({scale:width/original.width});
       const ratio=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.floor(viewport.width*ratio);canvas.height=Math.floor(viewport.height*ratio);
-      canvas.style.width=`${viewport.width}px`;canvas.style.height='auto';area.scrollTop=0;
+      surface.style.width=`${viewport.width}px`;surface.style.height=`${viewport.height}px`;surface.style.setProperty('--scale-factor',viewport.scale);text.replaceChildren();area.scrollTop=0;
       const task=page.render({canvasContext:canvas.getContext('2d'),viewport,transform:ratio===1?null:[ratio,0,0,ratio,0,0]});tasks[i]=task;
-      await task.promise;
+      const content=await page.getTextContent();if(current!==revision)return;
+      const layer=new pdfjs.TextLayer({textContentSource:content,container:text,viewport});textLayers[i]=layer;
+      await Promise.all([task.promise,layer.render()]);
     }));
     if(current===revision){$('message').textContent='';notify('atlas-preview-rendered');}
   }catch(error){if(error?.name==='RenderingCancelledException'||current!==revision)return;$('message').textContent='Não foi possível exibir a prévia.';notify('atlas-preview-error');}
@@ -33,6 +35,12 @@ async function render(){
 function selectPair(value){index=Math.max(0,Math.min(pairs.length-1,value));pages=[1,1];render();}
 $('pair').onchange=event=>selectPair(Number(event.target.value));
 $('previous').onclick=()=>selectPair(index-1);$('next').onclick=()=>selectPair(index+1);
+document.addEventListener('selectionchange',()=>{$('copy-text').disabled=!window.getSelection()?.toString().trim()});
+$('copy-text').addEventListener('mousedown',event=>event.preventDefault());
+$('copy-text').onclick=async()=>{
+  const text=window.getSelection()?.toString();if(!text)return;
+  try{await navigator.clipboard.writeText(text);}catch{document.execCommand('copy');}
+};
 sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;render()}};});
 window.addEventListener('message',async event=>{
   if(event.source!==parent)return;
