@@ -319,6 +319,15 @@ async function finalizeDailyBatch(sessionId) {
 }
 function cancelDailyBatch(sessionId){return sessions.delete(String(sessionId));}
 
+async function inspectPdfCandidate(file){
+  const pdfjs=await pdfModule();
+  const doc=await pdfjs.getDocument({data:new Uint8Array(await fs.promises.readFile(file)),isEvalSupported:false,disableFontFace:true,verbosity:0}).promise;
+  try{
+    let text='';
+    for(let i=1;i<=Math.min(4,doc.numPages);i++){const page=await doc.getPage(i);const content=await page.getTextContent();text+=' '+content.items.map(x=>x.str||'').join(' ');page.cleanup();}
+    return {pages:doc.numPages,hasCurrent:/Conta\s+corrente|Extrato de Conta Corrente/i.test(text),hasInvestment:/Investimentos\s*[-–]?\s*Fundos|Consultas\s*[-–]\s*Investimentos/i.test(text)};
+  }finally{await doc.destroy();}
+}
 async function indexAccountPdf(file){
   const pages=await pdfText(file),groups=new Map();let previous=null;
   pages.forEach((text,i)=>{
@@ -335,4 +344,4 @@ async function indexAccountPdf(file){
   });
   return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]]}));
 }
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,normalizeAccount};
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount};

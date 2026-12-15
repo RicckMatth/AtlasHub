@@ -28,6 +28,7 @@
       "renderer/**/*",
       "assets/**/*",
       "workspace-viewer.js",
+      "filter-dialog.js",
       "excel-active-sheet.ps1"
     ],
     "win": {
