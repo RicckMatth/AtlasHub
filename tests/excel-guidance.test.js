@@ -39,7 +39,7 @@ test('não copia para outra conta ou quando desativado',()=>{
 });
 test('rolagem troca o foco sem copiar',()=>{
   const s=setup();s.controller.update(s.entry,{...s.event,target:false,scrollRow:10});
-  assert.equal(s.messages.at(-1)[1].focus,'investment');
+  assert.equal(s.messages.at(-1)[1].focus,'current');
   s.controller.update(s.entry,{...s.event,target:false,scrollRow:45});
-  assert.equal(s.messages.at(-1)[1].focus,'current');assert.equal(s.pending(),false);
+  assert.equal(s.messages.at(-1)[1].focus,'investment');assert.equal(s.pending(),false);
 });

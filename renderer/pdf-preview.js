@@ -3,7 +3,7 @@ import * as pdfjs from './pdf.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
 const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
-let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastWidth=0,guide=null,focusEnabled=true;
+let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastSize='',guide=null,focusEnabled=true;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
@@ -71,10 +71,12 @@ async function render(){
       const doc=pairs[index].documents[i],page=await pdf.getPage(doc.startPage+pages[i]-1);
       if(current!==revision)return;
       const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas'),surface=side.querySelector('.page-surface'),text=side.querySelector('.textLayer');
-      const original=page.getViewport({scale:1}),width=Math.max(100,area.clientWidth-24);
-      const viewport=page.getViewport({scale:width/original.width});
+      const original=page.getViewport({scale:1});
+      const width=Math.max(100,area.clientWidth-24),height=Math.max(100,area.clientHeight-24);
+      const viewport=page.getViewport({scale:Math.min(width/original.width,height/original.height)});
       const ratio=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.floor(viewport.width*ratio);canvas.height=Math.floor(viewport.height*ratio);
       surface.style.width=`${viewport.width}px`;surface.style.height=`${viewport.height}px`;surface.style.setProperty('--scale-factor',viewport.scale);text.replaceChildren();
+      surface.style.marginTop=`${Math.max(0,(height-viewport.height)/2)}px`;
       const task=page.render({canvasContext:canvas.getContext('2d'),viewport,transform:ratio===1?null:[ratio,0,0,ratio,0,0]});tasks[i]=task;
       const content=await page.getTextContent();if(current!==revision)return;
       const layer=new pdfjs.TextLayer({textContentSource:content,container:text,viewport});textLayers[i]=layer;
@@ -114,10 +116,13 @@ window.addEventListener('message',async event=>{
     selectPair(pendingIndex);
   }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}
 });
-new ResizeObserver(()=>{
-  const width=sides[0].querySelector('.paper-area').clientWidth;
-  if(!width||width===lastWidth)return;
-  lastWidth=width;clearTimeout(resizeTimer);
+const previewObserver=new ResizeObserver(()=>{
+  const areas=sides.map(side=>side.querySelector('.paper-area'));
+  if(areas.some(area=>!area.clientWidth||!area.clientHeight))return;
+  const size=areas.map(area=>`${area.clientWidth}x${area.clientHeight}`).join('|');
+  if(size===lastSize)return;
+  lastSize=size;clearTimeout(resizeTimer);
   resizeTimer=setTimeout(()=>{if(pdf&&pairs.length)render()},180);
-}).observe(sides[0].querySelector('.paper-area'));
+});
+sides.forEach(side=>previewObserver.observe(side.querySelector('.paper-area')));
 notify('atlas-preview-ready');

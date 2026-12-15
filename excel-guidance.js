@@ -17,7 +17,7 @@ function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTi
       interaction.sheet!==entry.state.sheet){reset(entry);return;}
     const pair=entry.pairs[entry.state.index],gross=pair?.grossGuidance;
     const focus=interaction.target?'investment':
-      interaction.investmentRow>0?(interaction.scrollRow>=interaction.investmentRow-12?'current':'investment'):null;
+      interaction.investmentRow>0?(interaction.scrollRow>=interaction.investmentRow-12?'investment':'current'):null;
     const guide={index:entry.state.index,focus,target:Boolean(interaction.target),highlight:Boolean(interaction.target&&gross),gross:interaction.target?gross||null:null};
     const signature=JSON.stringify([entry.state.index,focus,guide.target,guide.highlight,guide.gross]);
     if(signature!==entry.guideSignature){
