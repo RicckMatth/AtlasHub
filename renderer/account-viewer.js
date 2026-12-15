@@ -16,4 +16,23 @@ window.addEventListener('message',event=>{
   if(event.data?.type==='atlas-preview-rendered'){ready=true;display();}
   if(event.data?.type==='atlas-preview-error'){status.textContent='Não foi possível exibir o PDF.';}
 });
-window.atlas.accountViewerInit().then(data=>{initial=data;state=data.state;document.getElementById('workbook').textContent=data.workbook;frame.src='atlas-pdf://viewer/preview.html';display();}).catch(error=>{status.textContent=error.message;});
+function loadDocument(data){
+  initial=data;state=data.state;ready=false;lastSentIndex=null;
+  document.getElementById('workbook').textContent=data.workbook;
+  const source=document.getElementById('pdf-source');
+  source.textContent='PDF: '+data.pdf;source.title=data.pdf;
+  frame.style.visibility='hidden';
+  frame.src='atlas-pdf://viewer/preview.html?v='+Date.now();
+  display();
+}
+const change=document.getElementById('change-pdf'),message=document.getElementById('viewer-message');
+change.onclick=async()=>{
+  change.disabled=true;message.hidden=false;message.textContent='Selecione o PDF unificado.';
+  try{
+    const data=await window.atlas.changeAccountViewerPdf();
+    if(data){loadDocument(data);message.textContent='PDF da consulta atualizado.';}
+    else message.hidden=true;
+  }catch(error){message.textContent=error.message||'Não foi possível alterar o PDF. O arquivo anterior foi mantido.';}
+  finally{change.disabled=false;}
+};
+window.atlas.accountViewerInit().then(loadDocument).catch(error=>{status.textContent=error.message;});

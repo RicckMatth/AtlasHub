@@ -52,3 +52,12 @@ Instâncias independentes do Excel podem exigir acompanhamento adicional.
 
 Para gerar o instalador no Windows, execute `npm run dist`. O comando compila o
 monitor com o compilador do .NET Framework 4 antes de empacotar o aplicativo.
+
+### PDF recente na consulta de contas
+
+Após gerar um PDF pela automação de unificação, o Atlas guarda seu caminho no
+perfil local. Ao reconhecer uma planilha com contas, apresenta a planilha e o
+PDF recente para confirmação. É possível alterar o PDF antes de abrir a consulta
+ou pelo botão **Alterar PDF** na janela dos extratos. A troca vale para a consulta
+atual. Se o arquivo recente não estiver acessível, o Atlas oferece a seleção manual.
+O caminho começa a ser lembrado a partir da primeira unificação feita nesta versão.

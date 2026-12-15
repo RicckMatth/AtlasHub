@@ -5,7 +5,7 @@ module.exports=function createFilterDialogs({ipcMain,dialog,BrowserWindow}){
   const sessions=new Map();
   function show(kind,data={}){
     return new Promise(resolve=>{
-      const win=new BrowserWindow({width:kind==='offer'?560:780,height:kind==='offer'?410:680,resizable:kind!=='offer',minWidth:kind==='offer'?560:620,minHeight:kind==='offer'?410:460,frame:false,show:false,alwaysOnTop:true,backgroundColor:'#f5f8f5',webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
+      const win=new BrowserWindow({width:kind==='offer'?560:780,height:kind==='offer'?470:680,resizable:kind!=='offer',minWidth:kind==='offer'?560:620,minHeight:kind==='offer'?470:460,frame:false,show:false,alwaysOnTop:true,backgroundColor:'#f5f8f5',webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
       const sender=win.webContents.id,session={win,kind,data,resolve,files:[]};sessions.set(sender,session);
       win.on('closed',()=>{sessions.delete(sender);resolve(null)});win.once('ready-to-show',()=>{win.show();win.focus()});
       win.loadFile(path.join(__dirname,'renderer','filter-dialog.html'));
@@ -13,7 +13,7 @@ module.exports=function createFilterDialogs({ipcMain,dialog,BrowserWindow}){
   }
   const session=e=>{const s=sessions.get(e.sender.id);if(!s)throw new Error('Janela encerrada.');return s};
   ipcMain.handle('filter-dialog-init',e=>{const s=session(e);return {kind:s.kind,...s.data}});
-  ipcMain.handle('filter-dialog-result',(e,value)=>{const s=session(e);let result=null;if(s.kind==='offer')result=value===true;else if(Number.isInteger(value)&&s.files[value])result={file:s.files[value].file,folder:s.data.folder};s.resolve(result);s.win.close();});
+  ipcMain.handle('filter-dialog-result',(e,value)=>{const s=session(e);let result=null;if(s.kind==='offer')result=['open','change'].includes(value)?value:null;else if(Number.isInteger(value)&&s.files[value])result={file:s.files[value].file,folder:s.data.folder};s.resolve(result);s.win.close();});
   ipcMain.handle('filter-dialog-folder',async e=>{const s=session(e);const pick=await dialog.showOpenDialog(s.win,{title:'Pasta dos PDFs unificados',properties:['openDirectory'],...(s.data.folder?{defaultPath:s.data.folder}:{})});if(pick.canceled)return s.data.folder||'';s.data.folder=pick.filePaths[0];return s.data.folder;});
   ipcMain.handle('filter-dialog-scan',async e=>{
     const s=session(e),root=s.data.folder;s.files=[];if(!root)return [];

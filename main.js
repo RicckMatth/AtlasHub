@@ -124,11 +124,21 @@ ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath)=>{const result=await 
 ipcMain.handle('pick-bank-workbook',async()=>{const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Pasta de trabalho Excel',extensions:['xlsx']}]});return result.canceled?'':(result.filePaths||[]).find(isAuthorizedFile)||''});
 ipcMain.handle('analyze-daily-bank-batch',(_,payload)=>bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile));
 ipcMain.handle('approve-daily-bank-sheet',(_,sessionId,sheetId,decision,edits)=>bankAutomation.approveDailySheet(sessionId,sheetId,decision,edits));
-ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=await bankAutomation.runDailyMergeBatch(sessionId);const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
+// Remember only a PDF that was successfully written by the merge routine.
+function rememberUnifiedPdf(result){
+  if(!result?.mergedPdf)return result;
+  try{
+    const c=config();
+    c.lastUnifiedPdf={path:path.resolve(result.mergedPdf),savedAt:new Date().toISOString()};
+    saveConfig(c);
+  }catch(error){return {...result,rememberWarning:'O PDF foi criado, mas o Atlas não conseguiu memorizar o caminho.'};}
+  return result;
+}
+ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=rememberUnifiedPdf(await bankAutomation.runDailyMergeBatch(sessionId));const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
 ipcMain.handle('read-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou. Abra o PDF pelo botão de resultado.');return new Uint8Array(await fs.promises.readFile(file))});
 ipcMain.handle('open-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou.');const error=await shell.openPath(file);if(error)throw new Error(error);return true});
 ipcMain.handle('release-merge-preview',(_,id)=>mergePreviews.delete(String(id)));
-ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=await bankAutomation.finalizeDailyBatch(sessionId);if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
+ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=rememberUnifiedPdf(await bankAutomation.finalizeDailyBatch(sessionId));if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});

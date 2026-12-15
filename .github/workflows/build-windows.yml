@@ -23,6 +23,8 @@ jobs:
           node-version: '20'
       - name: Instalar dependências
         run: npm ci
+      - name: Testar consulta de PDF recente
+        run: npm test
       - name: Compilar EXE
         run: npm run dist
       - name: Disponibilizar instalador

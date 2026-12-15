@@ -3,3 +3,11 @@ html,body{overflow:hidden;min-height:0}
 body{height:100dvh}
 header{flex:none}
 iframe{display:block;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+
+header>div:first-child{min-width:0;flex:1}
+#pdf-source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+.viewer-actions{display:flex;align-items:center;gap:10px;flex:none}
+#change-pdf{font:600 13px "Segoe UI",Arial,sans-serif;border:1px solid #bed3c3;border-radius:8px;background:#fff;color:#28543b;padding:9px 13px;cursor:pointer}
+#change-pdf:hover{background:#e9f3ec}
+#change-pdf:disabled{opacity:.55;cursor:wait}
+#viewer-message{padding:8px 22px;background:#e3f0e6;color:#304438;flex:none}

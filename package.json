@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -11,7 +11,8 @@
     "build:monitor": "powershell.exe -NoProfile -File native/build-monitor.ps1",
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
-    "predist:fast": "npm run build:monitor"
+    "predist:fast": "npm run build:monitor",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",

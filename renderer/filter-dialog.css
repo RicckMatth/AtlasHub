@@ -7,3 +7,9 @@ main:has(#picker:not([hidden])){display:flex;flex-direction:column}
 #picker:not([hidden]){display:flex;flex:1;min-height:0;flex-direction:column}
 .folder,.list-head,#hint{flex:none}
 #files{max-height:none;min-height:80px;flex:1;overflow:auto;overscroll-behavior:contain}
+
+#offer .info{display:grid;gap:5px}
+#recognized-pdf,#pdf-location{overflow-wrap:anywhere}
+#offer #pdf-location{margin:0;color:#607567;font-size:12px}
+#offer>p{margin-top:13px}
+footer{flex-wrap:wrap}
