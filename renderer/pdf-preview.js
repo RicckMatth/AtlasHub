@@ -3,7 +3,7 @@ import * as pdfjs from './pdf.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
 const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
-let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer;
+let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastWidth=0;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
@@ -23,7 +23,7 @@ async function render(){
       const original=page.getViewport({scale:1}),width=Math.max(100,area.clientWidth-24);
       const viewport=page.getViewport({scale:width/original.width});
       const ratio=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.floor(viewport.width*ratio);canvas.height=Math.floor(viewport.height*ratio);
-      surface.style.width=`${viewport.width}px`;surface.style.height=`${viewport.height}px`;surface.style.setProperty('--scale-factor',viewport.scale);text.replaceChildren();area.scrollTop=0;
+      surface.style.width=`${viewport.width}px`;surface.style.height=`${viewport.height}px`;surface.style.setProperty('--scale-factor',viewport.scale);text.replaceChildren();
       const task=page.render({canvasContext:canvas.getContext('2d'),viewport,transform:ratio===1?null:[ratio,0,0,ratio,0,0]});tasks[i]=task;
       const content=await page.getTextContent();if(current!==revision)return;
       const layer=new pdfjs.TextLayer({textContentSource:content,container:text,viewport});textLayers[i]=layer;
@@ -32,7 +32,14 @@ async function render(){
     if(current===revision){$('message').textContent='';notify('atlas-preview-rendered');}
   }catch(error){if(error?.name==='RenderingCancelledException'||current!==revision)return;$('message').textContent='Não foi possível exibir a prévia.';notify('atlas-preview-error');}
 }
-function selectPair(value){index=Math.max(0,Math.min(pairs.length-1,value));pages=[1,1];render();}
+function selectPair(value){
+  if(!pairs.length||!Number.isInteger(value))return;
+  const next=Math.max(0,Math.min(pairs.length-1,value));
+  if(initialized&&next===index)return;
+  initialized=true;index=next;pages=[1,1];
+  sides.forEach(side=>{side.querySelector('.paper-area').scrollTop=0;});
+  render();
+}
 $('pair').onchange=event=>selectPair(Number(event.target.value));
 $('previous').onclick=()=>selectPair(index-1);$('next').onclick=()=>selectPair(index+1);
 document.addEventListener('selectionchange',()=>{$('copy-text').disabled=!window.getSelection()?.toString().trim()});
@@ -41,7 +48,7 @@ $('copy-text').onclick=async()=>{
   const text=window.getSelection()?.toString();if(!text)return;
   try{await navigator.clipboard.writeText(text);}catch{document.execCommand('copy');}
 };
-sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;render()}};});
+sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;side.querySelector('.paper-area').scrollTop=0;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;side.querySelector('.paper-area').scrollTop=0;render()}};});
 window.addEventListener('message',async event=>{
   if(event.source!==parent)return;
   if(event.data?.type==='atlas-preview-select'){pendingIndex=event.data.index;if(pdf&&pairs.length)selectPair(pendingIndex);return;}
@@ -54,5 +61,10 @@ window.addEventListener('message',async event=>{
     selectPair(pendingIndex);
   }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}
 });
-new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,180)}).observe(document.querySelector('.documents'));
+new ResizeObserver(()=>{
+  const width=sides[0].querySelector('.paper-area').clientWidth;
+  if(!width||width===lastWidth)return;
+  lastWidth=width;clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{if(pdf&&pairs.length)render()},180);
+}).observe(sides[0].querySelector('.paper-area'));
 notify('atlas-preview-ready');

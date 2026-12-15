@@ -1,12 +1,12 @@
 const frame=document.getElementById('preview'),status=document.getElementById('status');
-let initial=null,state={status:'waiting',index:-1},ready=false;
+let initial=null,state={status:'waiting',index:-1},ready=false,lastSentIndex=null;
 function display(){
   const labels={'waiting':'Aguardando Excel…','no-excel':'Abra o Excel com a planilha configurada','no-workbook':'Nenhuma pasta de trabalho ativa','other-workbook':'Outra planilha está ativa','no-match':'Conta sem par identificado no PDF','watcher-error':'Não foi possível acompanhar o Excel','open-error':'Abra a planilha manualmente no Excel','unsupported':'Acompanhamento disponível no Windows'};
   status.textContent=state.status==='matched'?`Acompanhando · ${state.sheet}`:(labels[state.status]||'Aguardando Excel…');
-  if(ready&&state.status==='matched')frame.contentWindow.postMessage({type:'atlas-preview-select',index:state.index},'*');
+  if(ready&&state.status==='matched'&&lastSentIndex!==state.index){lastSentIndex=state.index;frame.contentWindow.postMessage({type:'atlas-preview-select',index:state.index},'*');}
   frame.style.visibility=state.status==='matched'?'visible':'hidden';
 }
-window.atlas.onAccountViewerState(next=>{state=next;display()});
+window.atlas.onAccountViewerState(next=>{state=next;if(next.status!=='matched')lastSentIndex=null;display()});
 window.addEventListener('message',event=>{
   if(event.source!==frame.contentWindow)return;
   if(event.data?.type==='atlas-preview-ready'&&initial){

@@ -15,3 +15,9 @@ body{height:100dvh}
 .textLayer ::selection{background:rgba(66,133,220,.38);color:transparent}
 .paper-area:focus-visible{outline:2px solid #327653;outline-offset:-2px}
 @media(max-width:760px){.documents{gap:8px;padding:8px}.document header{padding:8px}.toolbar{padding:8px;gap:8px}.paper-area{padding:8px}}
+/* Keep the selectable PDF text above the canvas, including marked content. */
+.textLayer{forced-color-adjust:none;caret-color:CanvasText;z-index:2}
+.textLayer > :not(.markedContent),.textLayer .markedContent span:not(.markedContent){z-index:1}
+.textLayer span.markedContent{top:0;height:0}
+.textLayer span[role="img"]{user-select:none;cursor:default}
+.textLayer br::selection{background:transparent}
