@@ -16,3 +16,10 @@ header>div:first-child{min-width:0;flex:1}
 .auto-copy input{accent-color:#286246}
 #viewer-message[hidden]{display:none!important}
 @media(max-width:850px){.viewer-actions{flex-wrap:wrap;justify-content:flex-end}header{padding:10px 14px}}
+#toggle-header{flex:none;border:1px solid #bed3c3;border-radius:7px;background:#fff;color:#28543b;padding:6px 10px;font:600 12px 'Segoe UI',Arial,sans-serif;cursor:pointer}
+#toggle-header:hover{background:#e9f3ec}
+.compact-header>header{padding:5px 14px;gap:8px;justify-content:flex-end}
+.compact-header .viewer-heading{display:none}
+.compact-header #status{padding:5px 9px}
+.compact-header .viewer-actions{gap:7px}
+.compact-header #change-pdf{padding:5px 9px}

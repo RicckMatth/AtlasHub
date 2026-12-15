@@ -343,6 +343,21 @@ function findGrossGuidance(pages,document){
   if(!hits.length||new Set(hits.map(x=>x.raw)).size!==1)return null;
   return hits[0];
 }
+// Keep each balance label only when its value is unambiguous in this statement.
+function findBalanceGuidance(pages,document){
+  const found={};
+  for(let offset=0;offset<document.pageCount;offset++){
+    for(const line of (pages[document.startPage-1+offset]||'').split(/\r?\n/)){
+      const label=line.match(/\b(Saldo\s+Atual|Dispon[ií]vel\s+p\s*\/\s*Resg(?:ate)?\b)\s*=?/i);
+      if(!label)continue;
+      const amount=line.slice(label.index+label[0].length).match(/^\s*(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})\b/);
+      if(!amount)continue;
+      const key=/^saldo/i.test(label[1])?'saldo-atual':'disponivel-resgate';
+      (found[key]??=[]).push({kind:key,pageOffset:offset,raw:amount[1],value:money(amount[1])});
+    }
+  }
+  return Object.values(found).filter(hits=>new Set(hits.map(x=>x.value)).size===1).map(hits=>hits[0]);
+}
 async function indexAccountPdf(file){
   const pages=await pdfText(file),groups=new Map();let previous=null;
   pages.forEach((text,i)=>{
@@ -357,6 +372,6 @@ async function indexAccountPdf(file){
       previous.doc.pageCount++;previous.end++;
     }else previous=null;
   });
-  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0])}));
+  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0]),balanceGuidance:findBalanceGuidance(pages,g.investment[0])}));
 }
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount,findGrossGuidance};
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount,findGrossGuidance,findBalanceGuidance};

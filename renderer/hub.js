@@ -143,7 +143,7 @@
     try{
       const data=await window.atlas.readMergePreview(result.previewId);if(!active)return;
       bytes=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
-      timer=setTimeout(failed,20000);frame.src='atlas-pdf://viewer/preview.html';
+      timer=setTimeout(failed,20000);frame.src='atlas-pdf://viewer/preview.html?mode=merge';
     }catch{failed()}
   }
   function showMergeIssues(issues){

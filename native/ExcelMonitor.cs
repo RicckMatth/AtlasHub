@@ -53,6 +53,7 @@ internal sealed class Monitor : ApplicationContext {
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     private sealed class Headers {
         public readonly List<int[]> Yield = new List<int[]>();
+        public readonly List<int[]> Saldo = new List<int[]>();
         public int InvestmentRow;
         public readonly List<int> Ends = new List<int>();
     }
@@ -75,6 +76,7 @@ internal sealed class Monitor : ApplicationContext {
                     if (String.IsNullOrEmpty(raw)) continue;
                     string text = Normal(raw);
                     if (text == "rendimento acumulado do dia") result.Yield.Add(new int[] { row, col });
+                    if (text == "saldo") result.Saldo.Add(new int[] { row, col });
                     if (text == "conta investimento" || text == "conta aplicacao") result.InvestmentRow = row;
                     if (text.StartsWith("saldo final conta ")) result.Ends.Add(row);
                 }
@@ -83,6 +85,53 @@ internal sealed class Monitor : ApplicationContext {
             headers[key] = result;
         } catch { } finally { Release(range); }
         return result;
+    }
+    private static double? Number(object value) {
+        if (value == null || value is bool || value is string || value is ErrorWrapper) return null;
+        if (!(value is double || value is float || value is decimal || value is int || value is long)) return null;
+        double number = Convert.ToDouble(value);
+        return Double.IsNaN(number) || Double.IsInfinity(number) ? (double?)null : number;
+    }
+    private static string ColumnName(int column) {
+        string name = "";
+        while (column > 0) { column--; name = (char)('A' + column % 26) + name; column /= 26; }
+        return name;
+    }
+    private double? ReadBalance(object sheet, Headers layout, int row, int column, out string address) {
+        address = "";
+        int start = 0, col = 0, end = 0;
+        foreach (int[] header in layout.Saldo) {
+            int limit = layout.Ends.Where(x => x > header[0]).DefaultIfEmpty(160).Min();
+            if (column == header[1] && row > header[0] && row <= limit) {
+                start = end = row; col = column; break;
+            }
+        }
+        if (col == 0 && layout.InvestmentRow > 0) {
+            int section = layout.InvestmentRow;
+            int[] header = layout.Saldo.FirstOrDefault(h => h[0] > section);
+            if (header != null) {
+                col = header[1]; start = header[0] + 1;
+                end = layout.Ends.Where(x => x >= start).DefaultIfEmpty(160).Min();
+            }
+        }
+        if (col == 0 || end < start) return null;
+        object range = null;
+        try {
+            string letter = ColumnName(col);
+            range = ((dynamic)sheet).Range[letter + start + ":" + letter + end];
+            object values = ((dynamic)range).Value2;
+            object[,] array = values as object[,];
+            if (array == null) {
+                double? value = Number(values);
+                if (value.HasValue) address = letter + start;
+                return value;
+            }
+            for (int i = array.GetUpperBound(0); i >= array.GetLowerBound(0); i--) {
+                double? value = Number(array[i, 1]);
+                if (value.HasValue) { address = letter + (start + i - array.GetLowerBound(0)); return value; }
+            }
+        } catch { } finally { Release(range); }
+        return null;
     }
     private void Interaction(dynamic app, object sheet, string full, string name) {
         if (!Regex.IsMatch(name ?? "", @"\d[\d.]*\s*[-–]\s*[0-9X]", RegexOptions.IgnoreCase)) return;
@@ -111,15 +160,18 @@ internal sealed class Monitor : ApplicationContext {
                 }
             } finally { Release(visibleRows); Release(visibleRange); }
             bool target = false;
+            object selectedValue = cell == null ? null : ((dynamic)cell).Value2;
             foreach (int[] header in layout.Yield) {
                 if (column != header[1] || row <= header[0]) continue;
                 bool ended = layout.Ends.Any(end => end > header[0] && end <= row);
                 bool next = layout.Yield.Any(h => h[1] == column && h[0] > header[0] && h[0] <= row);
-                if (visible && !ended && !next) target = true;
+                if (visible && !ended && !next && Number(selectedValue).HasValue) target = true;
             }
+            string balanceAddress;
+            double? balance = ReadBalance(sheet, layout, row, column, out balanceAddress);
             Send(new { kind = "interaction", workbook = full, sheet = name, row = row, column = column,
                 scrollRow = scrollRow, investmentRow = layout.InvestmentRow, target = target,
-                foreground = foreground, at = Now() });
+                balance = balance, balanceAddress = balanceAddress, foreground = foreground, at = Now() });
         } catch { /* Excel may be busy; stale heartbeats must never trigger a copy. */ }
         finally { Release(window); Release(cell); Release(selection); }
     }

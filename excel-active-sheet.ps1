@@ -20,7 +20,7 @@ public static class AtlasForeground {
 } catch { }
 function Get-AtlasLayout($sheet, $key) {
   if ($layoutCache.ContainsKey($key)) { return $layoutCache[$key] }
-  $layout = @{ yield = @(); ends = @(); investment = 0 }
+  $layout = @{ yield = @(); saldo = @(); ends = @(); investment = 0 }
   $range = $null
   try {
     $range = $sheet.Range('A1:AD160')
@@ -30,6 +30,7 @@ function Get-AtlasLayout($sheet, $key) {
         if ($values[$r,$c] -isnot [string]) { continue }
         $text = (($values[$r,$c].Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToLowerInvariant() -replace '[^a-z0-9]+', ' ').Trim()
         if ($text -eq 'rendimento acumulado do dia') { $layout.yield += ,@($r,$c) }
+        if ($text -eq 'saldo') { $layout.saldo += ,@($r,$c) }
         if ($text -eq 'conta investimento' -or $text -eq 'conta aplicacao') { $layout.investment = $r }
         if ($text.StartsWith('saldo final conta ')) { $layout.ends += $r }
       }
@@ -38,6 +39,37 @@ function Get-AtlasLayout($sheet, $key) {
     $layoutCache[$key] = $layout
   } finally { if ($null -ne $range) { try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($range) } catch {} } }
   return $layout
+}
+function Get-AtlasBalance($sheet, $layout, $row, $column) {
+  $col = 0; $start = 0; $end = 0; $range = $null
+  foreach ($header in $layout.saldo) {
+    $limit = @($layout.ends | Where-Object { $_ -gt $header[0] } | Sort-Object | Select-Object -First 1)
+    $last = if ($limit.Count) { [int]$limit[0] } else { 160 }
+    if ($column -eq $header[1] -and $row -gt $header[0] -and $row -le $last) {
+      $col = $column; $start = $row; $end = $row; break
+    }
+  }
+  if (-not $col -and $layout.investment -gt 0) {
+    $header = $layout.saldo | Where-Object { $_[0] -gt $layout.investment } | Select-Object -First 1
+    if ($null -ne $header) {
+      $col = [int]$header[1]; $start = [int]$header[0] + 1
+      $limit = @($layout.ends | Where-Object { $_ -ge $start } | Sort-Object | Select-Object -First 1)
+      $end = if ($limit.Count) { [int]$limit[0] } else { 160 }
+    }
+  }
+  if (-not $col -or $end -lt $start) { return @{ value=$null; address='' } }
+  $letter = ''; $n = $col
+  while ($n -gt 0) { $n--; $letter = [char](65 + ($n % 26)) + $letter; $n = [Math]::Floor($n / 26) }
+  try {
+    $range = $sheet.Range("${letter}${start}:${letter}${end}"); $values = $range.Value2
+    if ($values -is [Array]) {
+      for ($i = $values.GetUpperBound(0); $i -ge $values.GetLowerBound(0); $i--) {
+        $v = $values[$i,1]
+        if ($v -is [double] -or $v -is [int] -or $v -is [decimal]) { return @{ value=$v; address=($letter + ($start + $i - $values.GetLowerBound(0))) } }
+      }
+    } elseif ($values -is [double] -or $values -is [int] -or $values -is [decimal]) { return @{ value=$values; address=($letter + $start) } }
+  } catch { } finally { if ($null -ne $range) { try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($range) } catch {} } }
+  return @{ value=$null; address='' }
 }
 function Send-AtlasInteraction($excel, $sheet, $bookPath, $sheetName) {
   if ($sheetName -notmatch '\d[\d.]*\s*[-–]\s*[0-9X]') { return }
@@ -67,10 +99,13 @@ function Send-AtlasInteraction($excel, $sheet, $bookPath, $sheetName) {
       if ($column -ne $header[1] -or $row -le $header[0]) { continue }
       $ended = @($layout.ends | Where-Object { $_ -gt $header[0] -and $_ -le $row }).Count -gt 0
       $next = @($layout.yield | Where-Object { $_[1] -eq $column -and $_[0] -gt $header[0] -and $_[0] -le $row }).Count -gt 0
-      if ($visible -and -not $ended -and -not $next) { $target = $true }
+      $value = if ($cell) { $cell.Value2 } else { $null }
+      if ($visible -and -not $ended -and -not $next -and ($value -is [double] -or $value -is [int] -or $value -is [decimal])) { $target = $true }
     }
+    $balance = Get-AtlasBalance $sheet $layout $row $column
     $json = @{ kind='interaction'; workbook=$bookPath; sheet=$sheetName; row=$row; column=$column;
       scrollRow=$scroll; investmentRow=$layout.investment; target=$target; foreground=$foreground;
+      balance=$balance.value; balanceAddress=$balance.address;
       at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } | ConvertTo-Json -Compress
     [Console]::WriteLine($json)
   } catch { } finally {

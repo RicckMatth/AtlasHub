@@ -9,7 +9,7 @@ function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTi
     if(!entry.win.isDestroyed())entry.win.webContents.send(channel,data);
   }
   function reset(entry){
-    cancel(entry);entry.guideSignature=null;entry.currentGuide=null;entry.lastCopiedKey=null;
+    cancel(entry);entry.guideSignature=null;entry.currentGuide=null;entry.lastCopiedKey=null;entry.selectionGuideKey=null;entry.armedGuideKey=null;
   }
   function update(entry,interaction){
     if(!interaction||entry.state?.status!=='matched'||
@@ -18,29 +18,27 @@ function createGuidance({writeClipboard,now=Date.now,setTimer=setTimeout,clearTi
     const pair=entry.pairs[entry.state.index],gross=pair?.grossGuidance;
     const focus=interaction.target?'investment':
       interaction.investmentRow>0?(interaction.scrollRow>=interaction.investmentRow-12?'investment':'current'):null;
-    const guide={index:entry.state.index,focus,target:Boolean(interaction.target),highlight:Boolean(interaction.target&&gross),gross:interaction.target?gross||null:null};
-    const signature=JSON.stringify([entry.state.index,focus,guide.target,guide.highlight,guide.gross]);
+    const balance=typeof interaction.balance==='number'&&Number.isFinite(interaction.balance)?{value:interaction.balance,address:interaction.balanceAddress||''}:null;
+    const guide={index:entry.state.index,focus,target:Boolean(interaction.target),highlight:Boolean(interaction.target&&gross),gross:interaction.target?gross||null:null,
+      balance,balances:pair?.balanceGuidance||[]};
+    const signature=JSON.stringify(guide);
     if(signature!==entry.guideSignature){
       entry.guideSignature=signature;entry.currentGuide=guide;send(entry,'account-viewer-guide',guide);
     }
     const key=JSON.stringify([entry.settings.pdf,interaction.workbook,interaction.sheet,interaction.row,interaction.column,entry.state.index]);
-    if(entry.selectionGuideKey!==key){cancel(entry);entry.lastCopiedKey=null;entry.selectionGuideKey=key;}
-    if(!interaction.target){cancel(entry);return;}
+    if(entry.selectionGuideKey!==key){
+      const hadSelection=Boolean(entry.selectionGuideKey);
+      cancel(entry);entry.lastCopiedKey=null;entry.selectionGuideKey=key;
+      entry.armedGuideKey=hadSelection&&interaction.target?key:null;
+    }
+    if(!interaction.target){cancel(entry);entry.armedGuideKey=null;return;}
     entry.lastInteraction=interaction;
     if(!interaction.foreground||!gross||entry.autoCopy===false){cancel(entry);return;}
-    if(entry.pendingGuideKey===key||entry.lastCopiedKey===key)return;
-    cancel(entry);entry.pendingGuideKey=key;
-    entry.guidanceTimer=setTimer(()=>{
-      entry.guidanceTimer=null;entry.pendingGuideKey=null;
-      const latest=entry.lastInteraction;
-      if(entry.win.isDestroyed()||entry.autoCopy===false||entry.state?.status!=='matched'||
-        !latest?.target||!latest.foreground||now()-latest.at>1200||entry.selectionGuideKey!==key||
-        normalize(latest.workbook)!==normalize(entry.settings.workbook)||latest.sheet!==entry.state.sheet)return;
-      try{
-        writeClipboard(gross.raw);entry.lastCopiedKey=key;
-        send(entry,'account-viewer-copied',{label:'Rendimento bruto copiado para a área de transferência',value:gross.raw});
-      }catch{send(entry,'account-viewer-copied',{error:true,label:'Não foi possível copiar o rendimento bruto.'});}
-    },2000);
+    if(entry.armedGuideKey!==key||entry.lastCopiedKey===key||entry.win.isDestroyed())return;
+    try{
+      writeClipboard(gross.raw);entry.lastCopiedKey=key;
+      send(entry,'account-viewer-copied',{label:'Rendimento bruto copiado',value:gross.raw,index:entry.state.index});
+    }catch{send(entry,'account-viewer-copied',{error:true,label:'Não foi possível copiar o rendimento bruto.',index:entry.state.index});}
   }
   return {update,reset,cancel};
 }

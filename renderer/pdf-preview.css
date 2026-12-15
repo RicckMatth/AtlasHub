@@ -32,3 +32,30 @@ body{height:100dvh}
 
 #guide-status{margin:0;padding:8px 16px;background:#fff3d8;color:#70511d;font-size:12px;flex:none}
 #guide-status[hidden]{display:none}
+
+.compact-toolbar{display:none;align-items:center;justify-content:space-between;gap:8px;padding:4px 14px;background:#fff;border-bottom:1px solid #dce6de;color:#526b5b;font-size:11px;font-weight:600;flex:none}
+.compact .compact-toolbar{display:flex}.compact .toolbar{display:none}.hide-controls{margin-left:auto}
+.compact-toolbar button,.hide-controls{min-height:26px;padding:3px 9px;font-size:11px}
+.compact .document header{flex-direction:row;align-items:center;gap:8px;padding:5px 10px;min-height:36px}
+.compact .document header span{white-space:nowrap}.compact .filename{flex:1;min-width:0}.compact .pages{gap:3px;flex:none}
+.compact .pages button{min-height:24px;padding:2px 6px}
+.documents{grid-template-columns:minmax(0,1fr) minmax(0,1fr);transition:grid-template-columns 300ms cubic-bezier(.22,.7,.25,1)}
+.documents.focus-investment{grid-template-columns:minmax(0,.8fr) minmax(0,2.2fr)}
+.documents.focus-current{grid-template-columns:minmax(0,2.2fr) minmax(0,.8fr)}
+.document{transition:border-color 250ms ease,box-shadow 250ms ease}
+.page-surface{overflow:hidden;transition:box-shadow 250ms ease}
+.merge-review .page-surface{border-radius:2px}
+.merge-review .pages{display:none}
+.balance-value{position:absolute;z-index:3;pointer-events:none;border-radius:3px}
+.balance-match{background:#43bd6842;border:1px solid #399459;box-shadow:0 0 7px #43bd6850}
+.balance-different{background:#e8b74242;border:1px solid #c79829;box-shadow:0 0 7px #e8b74250}
+.balance-mark,.copy-bubble{position:absolute;z-index:4;pointer-events:none;user-select:none}
+.balance-mark{display:grid;place-items:center;min-width:20px;height:20px;border-radius:50%;font:700 13px/1 'Segoe UI',Arial,sans-serif;box-shadow:0 1px 4px #263d3028}
+.balance-ok{color:#176039;background:#d6f4e1;border:1px solid #45a16a;box-shadow:0 0 9px #3db76c70}
+.balance-warning{color:#785008;background:#fff0bf;border:1px solid #d8a32f;box-shadow:0 0 9px #e7b73b65}
+.copy-bubble{max-width:230px;padding:5px 9px;border-radius:7px;background:#185c39;color:white;font-size:11px;font-weight:600;box-shadow:0 3px 12px #183b3540;animation:appear .18s ease-out}
+.copy-error{background:#8a581a}
+@keyframes appear{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes focus-arrival{from{transform:scale(.97);opacity:.86}to{transform:scale(1);opacity:1}}
+.page-surface.focus-arrival{animation:focus-arrival 260ms cubic-bezier(.22,.7,.25,1)}
+@media(prefers-reduced-motion:reduce){.documents,.document,.page-surface{transition:none}.copy-bubble,.page-surface.focus-arrival{animation:none}}
