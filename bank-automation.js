@@ -319,4 +319,20 @@ async function finalizeDailyBatch(sessionId) {
 }
 function cancelDailyBatch(sessionId){return sessions.delete(String(sessionId));}
 
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch};
+async function indexAccountPdf(file){
+  const pages=await pdfText(file),groups=new Map();let previous=null;
+  pages.forEach((text,i)=>{
+    const account=readPdfAccount(text);
+    if(account.key&&['corrente','aplicação'].includes(account.kind)){
+      const key=account.key,group=groups.get(key)||{accountKey:key,current:[],investment:[]};
+      const list=account.kind==='corrente'?group.current:group.investment;
+      if(previous&&previous.key===key&&previous.kind===account.kind&&previous.end===i){previous.doc.pageCount++;previous.end++;}
+      else{const doc={name:path.basename(file),startPage:i+1,pageCount:1};list.push(doc);previous={key,kind:account.kind,end:i+1,doc};}
+      groups.set(key,group);
+    }else if(previous&&!/Extrato de Conta Corrente|Consultas\s*[-–]\s*Investimentos/i.test(text)){
+      previous.doc.pageCount++;previous.end++;
+    }else previous=null;
+  });
+  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]]}));
+}
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,normalizeAccount};

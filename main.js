@@ -17,6 +17,7 @@ function registerPdfPreviewProtocol(){
     try{const data=await fs.promises.readFile(file);const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':/\.m?js$/.test(name)?'text/javascript; charset=utf-8':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}})}catch{return new Response('Not found',{status:404})}
   });
 }
+require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,config,saveConfig,isAuthorizedFile});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);

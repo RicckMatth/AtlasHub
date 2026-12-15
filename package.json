@@ -26,9 +26,13 @@
       "bank-automation.js",
       "preload.js",
       "renderer/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "workspace-viewer.js",
+      "excel-active-sheet.ps1"
     ],
-    "win": {"icon": "assets/atlas-hub.ico"},
+    "win": {
+      "icon": "assets/atlas-hub.ico"
+    },
     "nsis": {
       "installerIcon": "assets/atlas-hub.ico",
       "uninstallerIcon": "assets/atlas-hub.ico",

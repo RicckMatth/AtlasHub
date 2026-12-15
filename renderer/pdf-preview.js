@@ -3,7 +3,7 @@ import * as pdfjs from './pdf.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
 const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
-let pdf=null,pairs=[],index=0,pages=[1,1],tasks=[null,null],revision=0,resizeTimer;
+let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],revision=0,resizeTimer;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
@@ -35,13 +35,15 @@ $('pair').onchange=event=>selectPair(Number(event.target.value));
 $('previous').onclick=()=>selectPair(index-1);$('next').onclick=()=>selectPair(index+1);
 sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;render()}};});
 window.addEventListener('message',async event=>{
-  if(event.source!==parent||event.data?.type!=='atlas-preview-init')return;
+  if(event.source!==parent)return;
+  if(event.data?.type==='atlas-preview-select'){pendingIndex=event.data.index;if(pdf&&pairs.length)selectPair(pendingIndex);return;}
+  if(event.data?.type!=='atlas-preview-init')return;
   try{
     pairs=event.data.pairs;if(!Array.isArray(pairs)||!pairs.length)throw new Error('Sem pares');
     const loading=pdfjs.getDocument({data:new Uint8Array(event.data.bytes),isEvalSupported:false,standardFontDataUrl:new URL('./standard_fonts/',location.href).href,cMapUrl:new URL('./cmaps/',location.href).href,cMapPacked:true});
     pdf=await loading.promise;
     $('pair').replaceChildren(...pairs.map((pair,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`Conta ${pair.accountKey}`;return option;}));
-    await render();
+    selectPair(pendingIndex);
   }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}
 });
 new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,180)}).observe(document.querySelector('.documents'));
