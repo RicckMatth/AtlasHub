@@ -1,6 +1,22 @@
-const {app, BrowserWindow, ipcMain, shell, Notification, dialog} = require('electron');
+const {app, BrowserWindow, ipcMain, shell, Notification, dialog, protocol} = require('electron');
 const bankAutomation=require('./bank-automation');
 const fs = require('fs'); const path = require('path'); const os = require('os'); const {execFile} = require('child_process');
+const {randomUUID}=require('crypto');
+protocol.registerSchemesAsPrivileged([{scheme:'atlas-pdf',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
+const mergePreviews=new Map();
+function registerPdfPreviewProtocol(){
+  protocol.handle('atlas-pdf',async request=>{
+    const url=new URL(request.url),name=url.pathname.slice(1);
+    if(url.hostname!=='viewer')return new Response('Not found',{status:404});
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css']};
+    let file=local[name]?path.join(__dirname,...local[name]):'';
+    if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
+    const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);
+    if(resource)file=path.join(__dirname,'node_modules','pdfjs-dist',resource[1],resource[2]);
+    if(!file)return new Response('Not found',{status:404});
+    try{const data=await fs.promises.readFile(file);const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':/\.m?js$/.test(name)?'text/javascript; charset=utf-8':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}})}catch{return new Response('Not found',{status:404})}
+  });
+}
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);
@@ -107,10 +123,13 @@ ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath)=>{const result=await 
 ipcMain.handle('pick-bank-workbook',async()=>{const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Pasta de trabalho Excel',extensions:['xlsx']}]});return result.canceled?'':(result.filePaths||[]).find(isAuthorizedFile)||''});
 ipcMain.handle('analyze-daily-bank-batch',(_,payload)=>bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile));
 ipcMain.handle('approve-daily-bank-sheet',(_,sessionId,sheetId,decision,edits)=>bankAutomation.approveDailySheet(sessionId,sheetId,decision,edits));
-ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=await bankAutomation.runDailyMergeBatch(sessionId);const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}});
+ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=await bankAutomation.runDailyMergeBatch(sessionId);const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
+ipcMain.handle('read-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou. Abra o PDF pelo botão de resultado.');return new Uint8Array(await fs.promises.readFile(file))});
+ipcMain.handle('open-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou.');const error=await shell.openPath(file);if(error)throw new Error(error);return true});
+ipcMain.handle('release-merge-preview',(_,id)=>mergePreviews.delete(String(id)));
 ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=await bankAutomation.finalizeDailyBatch(sessionId);if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});
-app.whenReady().then(()=>{if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');createWindow();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');createWindow();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 

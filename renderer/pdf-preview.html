@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; font-src 'self' blob: data:; object-src 'none'">
+  <link rel="stylesheet" href="preview.css">
+  <title>Comparação de extratos</title>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="pair-select"><label for="pair">Par de extratos</label><select id="pair"></select></div>
+    <div class="pair-nav"><button id="previous" type="button">← Anterior</button><button id="next" type="button">Próximo →</button></div>
+    <span id="position" class="position"></span>
+  </header>
+  <main class="documents">
+    <section class="document" data-side="0"><header><span>01 · CONTA CORRENTE</span><b class="filename"></b><div class="pages"><button class="prev-page" type="button" aria-label="Página anterior">←</button><small class="page-label"></small><button class="next-page" type="button" aria-label="Próxima página">→</button></div></header><div class="paper-area"><canvas></canvas></div></section>
+    <section class="document" data-side="1"><header><span>02 · APLICAÇÃO</span><b class="filename"></b><div class="pages"><button class="prev-page" type="button" aria-label="Página anterior">←</button><small class="page-label"></small><button class="next-page" type="button" aria-label="Próxima página">→</button></div></header><div class="paper-area"><canvas></canvas></div></section>
+  </main>
+  <p id="message" role="status">Carregando os extratos…</p>
+  <script type="module" src="preview.js"></script>
+</body>
+</html>

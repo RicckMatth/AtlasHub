@@ -1,0 +1,48 @@
+import * as pdfjs from './pdf.mjs';
+
+pdfjs.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.mjs',location.href).href;
+const $=id=>document.getElementById(id);
+const sides=[...document.querySelectorAll('.document')];
+let pdf=null,pairs=[],index=0,pages=[1,1],tasks=[null,null],revision=0,resizeTimer;
+const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
+function updateControls(){
+  $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
+  $('position').textContent=`Par ${index+1} de ${pairs.length}`;
+  sides.forEach((side,i)=>{const doc=pairs[index].documents[i];side.querySelector('.filename').textContent=doc.name;
+    side.querySelector('.page-label').textContent=`Página ${pages[i]} de ${doc.pageCount}`;
+    side.querySelector('.prev-page').disabled=pages[i]<=1;side.querySelector('.next-page').disabled=pages[i]>=doc.pageCount;});
+}
+async function render(){
+  if(!pdf||!pairs.length)return;
+  const current=++revision;tasks.forEach(task=>{if(task)task.cancel()});updateControls();
+  try{
+    await Promise.all(sides.map(async(side,i)=>{
+      const doc=pairs[index].documents[i],page=await pdf.getPage(doc.startPage+pages[i]-1);
+      if(current!==revision)return;
+      const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas');
+      const original=page.getViewport({scale:1}),width=Math.max(100,area.clientWidth-24);
+      const viewport=page.getViewport({scale:width/original.width});
+      const ratio=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.floor(viewport.width*ratio);canvas.height=Math.floor(viewport.height*ratio);
+      canvas.style.width=`${viewport.width}px`;canvas.style.height='auto';area.scrollTop=0;
+      const task=page.render({canvasContext:canvas.getContext('2d'),viewport,transform:ratio===1?null:[ratio,0,0,ratio,0,0]});tasks[i]=task;
+      await task.promise;
+    }));
+    if(current===revision){$('message').textContent='';notify('atlas-preview-rendered');}
+  }catch(error){if(error?.name==='RenderingCancelledException'||current!==revision)return;$('message').textContent='Não foi possível exibir a prévia.';notify('atlas-preview-error');}
+}
+function selectPair(value){index=Math.max(0,Math.min(pairs.length-1,value));pages=[1,1];render();}
+$('pair').onchange=event=>selectPair(Number(event.target.value));
+$('previous').onclick=()=>selectPair(index-1);$('next').onclick=()=>selectPair(index+1);
+sides.forEach((side,i)=>{side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;render()}};side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;render()}};});
+window.addEventListener('message',async event=>{
+  if(event.source!==parent||event.data?.type!=='atlas-preview-init')return;
+  try{
+    pairs=event.data.pairs;if(!Array.isArray(pairs)||!pairs.length)throw new Error('Sem pares');
+    const loading=pdfjs.getDocument({data:new Uint8Array(event.data.bytes),isEvalSupported:false,standardFontDataUrl:new URL('./standard_fonts/',location.href).href,cMapUrl:new URL('./cmaps/',location.href).href,cMapPacked:true});
+    pdf=await loading.promise;
+    $('pair').replaceChildren(...pairs.map((pair,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`Conta ${pair.accountKey}`;return option;}));
+    await render();
+  }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}
+});
+new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,180)}).observe(document.querySelector('.documents'));
+notify('atlas-preview-ready');

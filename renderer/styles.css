@@ -106,3 +106,10 @@
 .bank-setup{min-height:0}.bank-selected-output[hidden],.bank-setup-footer[hidden]{display:none!important}.bank-setup-footer{flex:none;min-height:76px;margin:0;padding:13px 27px;border-top:1px solid #e0e8e1;background:#fff;box-shadow:0 -6px 18px #1d392408}.bank-setup-footer>span{max-width:640px;font-size:10px;line-height:1.5}.bank-setup-footer .button:disabled{cursor:not-allowed;opacity:.48;transform:none;box-shadow:none}.bank-dialog.mode-merge .bank-selected-output{max-width:760px}.bank-dialog.mode-merge #analyzeBankBatch{min-width:205px}
 
 .bank-dialog [hidden]{display:none!important}
+
+.bank-comparison{flex:1;min-height:0;display:flex;flex-direction:column;background:#f4f7f4}
+.bank-comparison-head{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px 24px;background:#fff;border-bottom:1px solid #dfe7e0}
+.bank-comparison-head>div{min-width:0}.bank-comparison-head h3{margin:4px 0;color:#304238;font-size:19px}
+.bank-comparison-head p{margin:0;color:#697b70;font-size:11px;overflow-wrap:anywhere}
+.bank-comparison-head .button{flex:none}.bank-comparison-status{margin:0;padding:8px 24px;color:#526b5b;font-size:11px}
+.bank-comparison iframe{flex:1;min-height:0;width:100%;border:0;background:#edf2ee}
