@@ -107,6 +107,7 @@ ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath)=>{const result=await 
 ipcMain.handle('pick-bank-workbook',async()=>{const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Pasta de trabalho Excel',extensions:['xlsx']}]});return result.canceled?'':(result.filePaths||[]).find(isAuthorizedFile)||''});
 ipcMain.handle('analyze-daily-bank-batch',(_,payload)=>bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile));
 ipcMain.handle('approve-daily-bank-sheet',(_,sessionId,sheetId,decision,edits)=>bankAutomation.approveDailySheet(sessionId,sheetId,decision,edits));
+ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=await bankAutomation.runDailyMergeBatch(sessionId);const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}});
 ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=await bankAutomation.finalizeDailyBatch(sessionId);if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));

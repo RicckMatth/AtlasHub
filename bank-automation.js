@@ -38,12 +38,12 @@ async function pdfModule() {
   if (!pdfjsPromise) pdfjsPromise = import('pdfjs-dist/legacy/build/pdf.mjs');
   return pdfjsPromise;
 }
-async function pdfText(file) {
+async function pdfText(file, maxPages=Infinity) {
   const pdfjs = await pdfModule();
   const data = new Uint8Array(fs.readFileSync(file));
   const doc = await pdfjs.getDocument({data, useWorkerFetch:false, isEvalSupported:false, disableFontFace:true, verbosity:0}).promise;
   const pages = [];
-  for (let pageNo=1; pageNo<=doc.numPages; pageNo++) {
+  for (let pageNo=1; pageNo<=Math.min(doc.numPages,maxPages); pageNo++) {
     const page = await doc.getPage(pageNo);
     const content = await page.getTextContent();
     const lines = new Map();
@@ -60,12 +60,26 @@ async function pdfText(file) {
   return pages;
 }
 function readPdfAccount(text) {
-  const first = String(text || '').split('\n').slice(0,45).join('\n');
-  const current = first.match(/Conta\s+corrente\s+([0-9][0-9.\-\s]*[0-9X])/i);
-  if (current) return {key:normalizeAccount(current[1]),kind:'corrente'};
-  const investment = first.match(/\bConta\s+([0-9][0-9.\-\s]*[0-9X])(?:\s|$)/i);
-  if (investment && /Investimentos\s+Fundos/i.test(first)) return {key:normalizeAccount(investment[1]),kind:'aplicação'};
-  return {key:'',kind:/Investimentos\s+Fundos/i.test(first)?'aplicação':'desconhecido'};
+  const first=String(text||'').split(/\r?\n/).slice(0,60).join('\n');
+  const lines=first.split('\n');
+  // The bank sometimes prints the account holder immediately after the check digit.
+  // Stop at the digit instead of consuming whitespace or the next field.
+  const number=/^\s*(\d+(?:\.\d{3})*)(?:\s*[-–]\s*([0-9X]))?(?=\s|[A-ZÀ-Ý]|$)/i;
+  const field=(label)=>{
+    for(let i=0;i<lines.length;i++){
+      const match=lines[i].match(label);if(!match)continue;
+      const tail=lines[i].slice(match.index+match[0].length);
+      const value=tail.match(number)||(!tail.trim()?String(lines[i+1]||'').match(number):null);
+      if(value)return normalizeAccount(value[1]+(value[2]||''));
+    }
+    return '';
+  };
+  const agency=field(/\bAg[eê]ncia\b/i);
+  const current=field(/\bConta\s+corrente\b/i);
+  const investment=/Investimentos\s*[-–]?\s*Fundos|Consultas\s*[-–]\s*Investimentos/i.test(first);
+  if(current)return {key:current,agency,kind:'corrente'};
+  if(investment)return {key:field(/\bConta\b(?!\s+(?:corrente|atual))/i),agency,kind:'aplicação'};
+  return {key:'',agency,kind:'desconhecido'};
 }
 function parseStatement(pages, fileName, requestedDate) {
   const full = pages.join('\n');
@@ -102,7 +116,7 @@ function parseStatement(pages, fileName, requestedDate) {
       movements.push({date:normalizedDate,history,document,amount,direction,balance:laterAmounts.at(-1)??null,sourceFile:fileName,sourcePage:Math.max(1,pages.findIndex(p=>p.includes(line))+1)});
     }
   }
-  return {accountKey:account.key,kind,fileName,period,movementDate,openingBalance,grossYield,movements,pageCount:pages.length,
+  return {accountKey:account.key,agencyKey:account.agency||'',kind,fileName,period,movementDate,openingBalance,grossYield,movements,pageCount:pages.length,
     readable:!!account.key,warning:!account.key?'Não consegui identificar a conta na primeira página.':kind==='corrente'&&!movements.length?'Não encontrei movimentos que possam ser lidos automaticamente para a data escolhida; confira o extrato.':''};
 }
 function firstDateLength(line) { const m=String(line).match(/\d{2}\s*\/\s*\d{2}\s*\/\s*\d{4}/); return m ? m[0].length : 0; }
@@ -131,9 +145,9 @@ function existingForDate(sheet, date) {
   return found;
 }
 async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, outputPath}, validatePath) {
-  const lib=xlsx();
   if(!['merge','basic','advanced'].includes(mode))throw new Error('Escolha uma etapa válida da automação.');
   const needsWorkbook=mode!=='merge';
+  const lib=needsWorkbook?xlsx():null;
   if (!Array.isArray(pdfPaths) || !pdfPaths.length) throw new Error('Selecione os PDFs do lote diário.');
   if (pdfPaths.length > 250) throw new Error('O lote excede 250 PDFs. Divida a execução para manter a revisão clara.');
   if (needsWorkbook&&(!validatePath(workbookPath) || !/\.xlsx$/i.test(workbookPath))) throw new Error('Escolha uma pasta de trabalho .xlsx acessível.');
@@ -152,7 +166,7 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   }
   const parsed=[];
   for (const file of pdfPaths) {
-    try{const pages=await pdfText(file);parsed.push({...parseStatement(pages,path.basename(file),dateKeyRequested),sourcePath:file});}
+    try{const pages=await pdfText(file,mode==='merge'?2:Infinity);parsed.push({...parseStatement(pages,path.basename(file),dateKeyRequested),sourcePath:file});}
     catch(error){parsed.push({accountKey:'',kind:'desconhecido',fileName:path.basename(file),sourcePath:file,period:'',movementDate:dateKeyRequested,openingBalance:null,grossYield:null,movements:[],pageCount:0,readable:false,warning:`Não consegui ler este PDF: ${error.message}`});}
   }
   const expectedKind=mode==='basic'?'corrente':mode==='advanced'?'aplicação':'';
@@ -161,9 +175,13 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   if(expectedKind&&!parsed.some(doc=>doc.kind===expectedKind))throw new Error(`Não identifiquei PDFs de ${expectedKind==='corrente'?'conta corrente':'aplicação'} neste lote. Confira a seleção e tente novamente.`);
   const relevant=parsed.filter(doc=>mode==='merge'||(mode==='basic'?doc.kind==='corrente':doc.kind==='aplicação'));
   const grouped=new Map();
-  for (const doc of relevant) {
-    const key=doc.accountKey || `unmatched-${doc.fileName}`;
-    if (!grouped.has(key)) grouped.set(key,{accountKey:key.startsWith('unmatched-')?'':key,current:null,investment:null,documents:[],worksheet:''});
+  const agenciesByAccount=new Map();
+  if(mode==='merge')for(const doc of relevant){if(!doc.accountKey||!doc.agencyKey)continue;const agencies=agenciesByAccount.get(doc.accountKey)||new Set();agencies.add(doc.agencyKey);agenciesByAccount.set(doc.accountKey,agencies);}
+  for (const [index,doc] of relevant.entries()) {
+    const agencies=agenciesByAccount.get(doc.accountKey);
+    const agency=doc.agencyKey||(agencies?.size===1?[...agencies][0]:'');
+    const key=doc.accountKey?(mode==='merge'?`${agency||'?'}:${doc.accountKey}`:doc.accountKey):`unmatched-${index}`;
+    if (!grouped.has(key)) grouped.set(key,{accountKey:doc.accountKey||'',agencyKey:agency||'',current:null,investment:null,documents:[],worksheet:''});
     const group=grouped.get(key); group.documents.push(doc);
     const role=doc.kind==='corrente'?'current':doc.kind==='aplicação'?'investment':'';
     if (role) {
@@ -197,7 +215,15 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
     if (mode==='advanced'&&grossYield===null) warnings.push('O rendimento bruto não foi reconhecido automaticamente; confira o PDF ou informe o valor manualmente.');
     for (const doc of group.documents) if (doc.warning) warnings.push(doc.warning);
     const orderedDocuments=group.documents.slice().sort((a,b)=>((a.kind==='corrente'?0:a.kind==='aplicação'?1:2)-(b.kind==='corrente'?0:b.kind==='aplicação'?1:2))||a.fileName.localeCompare(b.fileName,'pt-BR',{numeric:true,sensitivity:'base'}));
-    return {id:`sheet-${index}`,accountKey:group.accountKey,worksheet,files:orderedDocuments.map(d=>d.fileName),sourcePaths:orderedDocuments.map(d=>d.sourcePath),currentFile:group.current?.fileName||'',investmentFile:group.investment?.fileName||'',paired:Boolean(group.current&&group.investment),movementCount:movements.length,movements,grossYield,openingBalance,existingCount:existing.length,existingRows:existing,duplicateCount:duplicates,warnings:[...new Set(warnings)],reviewed:false,kind:'account'};
+    const mergeProblems=[];
+    if(mode==='merge'){
+      if(!group.accountKey)mergeProblems.push('Número da conta não identificado no PDF.');
+      if(!group.current)mergeProblems.push('Extrato de conta corrente ausente.');
+      if(!group.investment)mergeProblems.push('Extrato de aplicação ausente.');
+      if(group.duplicateRole||group.documents.length>2)mergeProblems.push('Há mais de um extrato do mesmo tipo para esta conta.');
+      if(group.documents.some(d=>!['corrente','aplicação'].includes(d.kind)))mergeProblems.push('Tipo de extrato não identificado.');
+    }
+    return {id:`sheet-${index}`,accountKey:group.accountKey,agencyKey:group.agencyKey||'',mergeProblems,worksheet,files:orderedDocuments.map(d=>d.fileName),sourcePaths:orderedDocuments.map(d=>d.sourcePath),currentFile:group.current?.fileName||'',investmentFile:group.investment?.fileName||'',paired:Boolean(group.current&&group.investment),movementCount:movements.length,movements,grossYield,openingBalance,existingCount:existing.length,existingRows:existing,duplicateCount:duplicates,warnings:[...new Set(warnings)],reviewed:false,kind:'account'};
   });
   const sessionId=`bank-${Date.now()}-${Math.random().toString(16).slice(2,8)}`;
   const accountOrder=new Map((book?.SheetNames||[]).map((name,index)=>[normalizeAccount(name),index]));
@@ -205,7 +231,15 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const targetPath=needsWorkbook?workbookPath:selectedOutput;
   const session={id:sessionId,mode,workbookPath:needsWorkbook?workbookPath:'',outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:needsWorkbook?path.basename(workbookPath):'',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
   sessions.set(sessionId,session);
-  return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
+  const mergeIssues=mode==='merge'?sheets.filter(s=>s.mergeProblems.length).map(s=>({accountKey:s.accountKey,agencyKey:s.agencyKey,files:s.files,problems:s.mergeProblems})):[];
+  return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
+}
+async function runDailyMergeBatch(sessionId) {
+  const session=sessions.get(String(sessionId));
+  if(!session||session.mode!=='merge')throw new Error('A sessão de unificação expirou. Selecione os PDFs novamente.');
+  if(!session.sheets.length||session.sheets.some(s=>!s.accountKey||!s.paired||s.mergeProblems.length||s.sourcePaths.length!==2))throw new Error('Há contas sem um par válido. Confira as pendências antes de unificar.');
+  for(const sheet of session.sheets)session.approved.set(sheet.id,'confirm');
+  return finalizeDailyBatch(sessionId);
 }
 function approveDailySheet(sessionId, sheetId, decision, edits={}) {
   const session=sessions.get(String(sessionId)); if(!session)throw new Error('A sessão de revisão expirou. Analise os arquivos novamente.');
@@ -233,7 +267,7 @@ function approveDailySheet(sessionId, sheetId, decision, edits={}) {
 async function finalizeDailyBatch(sessionId) {
   const session=sessions.get(String(sessionId)); if(!session)throw new Error('A sessão de revisão expirou. Analise os arquivos novamente.');
   if(session.approved.size!==session.sheets.length)throw new Error('Revise e confirme ou pule cada aba antes de gerar a cópia.');
-  const isMerge=session.mode==='merge',stamp=session.date.replaceAll('-',''),lib=xlsx();
+  const isMerge=session.mode==='merge',stamp=session.date.replaceAll('-',''),lib=isMerge?null:xlsx();
   if(!isMerge){
     let currentStat;try{currentStat=fs.statSync(session.workbookPath)}catch{throw new Error('A pasta de trabalho original não está mais acessível. Selecione-a novamente.')}
     if(currentStat.size!==session.workbookStat.size||currentStat.mtimeMs!==session.workbookStat.mtimeMs)throw new Error('A pasta de trabalho mudou durante a revisão. Analise o lote novamente para evitar aplicar dados sobre uma versão desatualizada.');
@@ -284,4 +318,4 @@ async function finalizeDailyBatch(sessionId) {
 }
 function cancelDailyBatch(sessionId){return sessions.delete(String(sessionId));}
 
-module.exports={analyzeDailyBatch,approveDailySheet,finalizeDailyBatch,cancelDailyBatch};
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch};
