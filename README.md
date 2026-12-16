@@ -2,6 +2,8 @@
 
 Hub local de trabalho para Windows, com interface HTML executada dentro do Electron.
 
+[Guia completo de uso e automações disponíveis](docs/guia-completo.md)
+
 ## Recursos
 
 - Explorador visual de unidades e pastas que o perfil atual do Windows consegue ler, incluindo unidades de rede mapeadas. Navegação por duplo clique, busca local, seleção múltipla e abertura de PDF/Excel no aplicativo padrão do sistema.
@@ -9,7 +11,7 @@ Hub local de trabalho para Windows, com interface HTML executada dentro do Elect
 - Edições de pastas protegidas por cópia: criar, renomear e remover itens somente dentro de `Trabalhos`, a área de cópias locais do Atlas Hub. Os arquivos de origem permanecem preservados.
 - Áreas de trabalho com categoria, prioridade, ordem personalizada e itens mistos (pastas e arquivos). Os fluxos visuais podem usar uma pasta ou uma área como origem.
 - Automações visuais para ler uma ou mais planilhas Excel/CSV, definir de 1 a 5 linhas de cabeçalho, ignorar totais/subtotais, filtrar linhas por coluna, combinar arquivos por uma chave única e separar até 30 cenários em abas de um novo arquivo Excel. Também pode copiar arquivos e gerar inventários.
-- **Unificar PDFs por conta:** seleciona todos os PDFs em uma janela, pergunta o nome e o destino do arquivo, organiza os pares por conta, permite conferi-los e abre o PDF unificado ao terminar.
+- **Unificar PDFs por conta:** seleciona todos os PDFs em uma janela, pergunta o nome e o destino do arquivo, organiza os pares por conta, mostra a comparação dos pares ao concluir e tenta abrir o PDF unificado.
 - **Preencher dados básicos:** automação independente que lê os PDFs correntes, propõe movimentos, saldos e documentos e pede confirmação em cada aba antes de gerar uma cópia `.xlsx`.
 - **Rendimentos e dados avançados:** automação independente que lê os PDFs de aplicação, propõe o valor sob “Rendimento Bruto (+)” e pede revisão em cada aba antes de criar uma cópia `.xlsx`.
 - Notas com níveis de prioridade e notificações personalizadas agendadas. Os avisos do Atlas são entregues enquanto o aplicativo está aberto.
@@ -65,13 +67,13 @@ O caminho começa a ser lembrado a partir da primeira unificação feita nesta v
 ### Consulta guiada pelo Excel
 
 Na janela de extratos, **Foco automático** ajusta a largura dos painéis conforme a
-posição de rolagem do Excel. Ao selecionar uma célula sob o cabeçalho
+posição de rolagem do Excel. Ao selecionar uma célula numérica sob o cabeçalho
 “Rendimento acumulado do dia”, o Atlas procura o rendimento bruto no extrato
-de aplicação da conta ativa e destaca o valor em azul. Com **Copiar automaticamente**
-ativado, uma seleção estável por dois segundos copia o valor formatado para a
-área de transferência. A cópia é cancelada se a seleção mudar ou o Excel perder
-o foco. Valores ausentes ou ambíguos exigem conferência manual. O Atlas não
-preenche células nem calcula rendimento diário a partir do resumo mensal.
+de aplicação e destaca o valor em azul. Com **Copiar automaticamente** habilitado,
+a seleção elegível pode copiar o valor para a área de transferência. Valores ausentes
+ou ambíguos exigem conferência manual. A comparação de saldo considera diferenças
+de até R$ 0,10 inclusive. O Atlas não preenche células nesta consulta.
 
 A identificação de cabeçalhos considera as primeiras 160 linhas e 30 colunas
-da aba. O PDF precisa conter texto selecionável e o rótulo “Rendimento Bruto”.
+da aba. O PDF precisa conter texto selecionável. Consulte o
+[guia completo](docs/guia-completo.md) para os procedimentos e limites.
