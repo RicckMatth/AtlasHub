@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/arrecadacao.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -42,7 +42,8 @@
       "financeiro-library.js",
       "financeiro-reader.js",
       "daily-bank-watcher.js",
-      "daily-bank-service.js"
+      "daily-bank-service.js",
+      "arrecadacao-library.js"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"

@@ -190,3 +190,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .daily-bank-monitor small{color:#536d5d;font-size:12px}
 .daily-bank-monitor label{display:flex;align-items:center;gap:6px;font-size:13px}
 .daily-bank-monitor input{accent-color:#246444}
+
+#arrec-status,#arrec-preview-status{font-size:12px;color:#66776c}
+#arrec-cards[hidden],#arrec-status[hidden],#arrec-preview[hidden]{display:none!important}
+.arrec-pagination{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.arrec-pagination button:disabled{opacity:.45;cursor:default}

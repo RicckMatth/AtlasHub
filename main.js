@@ -20,6 +20,7 @@ function registerPdfPreviewProtocol(){
   });
 }
 const financeLibrary=require('./financeiro-library');
+const arrecadacaoLibrary=require('./arrecadacao-library');
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile});
 const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
@@ -110,6 +111,14 @@ ipcMain.handle('add-item-to-workspace',(_,payload)=>addItemToWorkspace(payload))
 ipcMain.handle('save-note',(_,note)=>saveNote(note));
 ipcMain.handle('delete-note',(_,id)=>deleteNote(id));
 ipcMain.handle('files',(_,folders)=>filesIn(folders||[]));
+ipcMain.handle('arrecadacao-list',()=>arrecadacaoLibrary.listArrecadacao());
+ipcMain.handle('arrecadacao-preview',(_,name,sheet,offset,columns)=>arrecadacaoLibrary.previewArrecadacao(name,sheet,offset,columns));
+ipcMain.handle('arrecadacao-open',async(_,name)=>{
+  const file=await arrecadacaoLibrary.resolveArrecadacao(name);
+  const error=await shell.openPath(file);
+  if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
+  return true;
+});
 ipcMain.handle('finance-list',()=>financeLibrary.listFinanceiro());
 ipcMain.handle('finance-preview',(_,name,sheet)=>financeLibrary.previewFinanceiro(name,sheet));
 ipcMain.handle('finance-open',async(_,name)=>{
