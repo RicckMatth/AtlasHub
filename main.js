@@ -9,7 +9,7 @@ function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
     if(url.hostname!=='viewer')return new Response('Not found',{status:404});
-    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css']};
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css']};
     let file=local[name]?path.join(__dirname,...local[name]):'';
     if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
     const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);
@@ -18,6 +18,7 @@ function registerPdfPreviewProtocol(){
     try{const data=await fs.promises.readFile(file);const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':/\.m?js$/.test(name)?'text/javascript; charset=utf-8':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}})}catch{return new Response('Not found',{status:404})}
   });
 }
+const financeLibrary=require('./financeiro-library');
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
@@ -107,6 +108,14 @@ ipcMain.handle('add-item-to-workspace',(_,payload)=>addItemToWorkspace(payload))
 ipcMain.handle('save-note',(_,note)=>saveNote(note));
 ipcMain.handle('delete-note',(_,id)=>deleteNote(id));
 ipcMain.handle('files',(_,folders)=>filesIn(folders||[]));
+ipcMain.handle('finance-list',()=>financeLibrary.listFinanceiro());
+ipcMain.handle('finance-preview',(_,name,sheet)=>financeLibrary.previewFinanceiro(name,sheet));
+ipcMain.handle('finance-open',async(_,name)=>{
+  const file=await financeLibrary.resolveFinanceiro(name);
+  const error=await shell.openPath(file);
+  if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
+  return true;
+});
 ipcMain.handle('open-file',async(_,file)=>{if(!isAuthorizedFile(file))throw new Error('O arquivo não está em uma pasta autorizada.');const absolute=path.resolve(String(file));const error=await shell.openPath(absolute);if(error)throw new Error(`Não foi possível abrir o arquivo: ${error}`);return true});
 ipcMain.handle('run-automation',(_,payload)=>{const c=config();const base=c.folders[0]||app.getPath('desktop');const out=path.join(base,'Atlas_Hub_Resultados');fs.mkdirSync(out,{recursive:true});const file=path.join(out,'detalhamento_'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt');fs.writeFileSync(file,'ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n'+payload.files.map(x=>x.path).join('\n')+'\n\nEtapa concluída em '+new Date().toLocaleString('pt-BR'),'utf8');return file});
 ipcMain.handle('user-profile',()=>userProfile());

@@ -85,5 +85,17 @@ No Windows, o Atlas consulta por padrão
 `G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO` quando a unidade está acessível.
 A janela de consulta oferece uma lista suspensa dos PDFs da pasta, ordenada por data no nome.
 Ao trocar o PDF, a planilha permanece vinculada. Use a atualização da lista para incluir arquivos novos.
-Em **Automações → Reabrir análise cruzada**, o Atlas redetecta a planilha ativa e recupera o último PDF utilizado para ela.
+Em **PDF’s**, selecione um extrato para reabrir a análise cruzada com a planilha aberta no Excel.
 Se a unidade G: estiver indisponível, conecte-a no Windows ou use **Alterar PDF** para selecionar outro local.
+
+### Biblioteca PDF’s
+
+A aba **PDF’s** reúne os arquivos PDF da pasta `G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO`. Os nomes originais são preservados e a primeira página é exibida como prévia. É possível alternar entre cartões e lista, buscar pelo nome e atualizar a pasta.
+
+Abra a planilha mensal no Excel e selecione um PDF na biblioteca. Com uma pasta de trabalho aberta, o Atlas a vincula automaticamente. Com várias, apresenta os nomes para escolha. A consulta abre com o mesmo acompanhamento de abas, foco e conferência de saldos já disponíveis. Se nenhum Excel estiver aberto, abra a planilha e tente novamente. A unidade de rede precisa estar acessível ao perfil do Windows.
+
+### Financeiro
+
+A aba **Financeiro** consulta `G:\DICOF\Financeiro 2026` e exibe arquivos XLSX ou XLSM com nomes mensais, como `12 - DEZEMBRO 2026.xlsx`. A lista verifica a sequência das 17 abas de contas do modelo, ignorando abas auxiliares.
+
+Os cartões mostram prévias locais. Selecione um cartão para consultar as abas em modo somente leitura ou use **Abrir no Excel** para editar com o aplicativo associado ao arquivo no Windows. A prévia mostra até 24 linhas e 12 colunas de cada aba. Macros não são executadas na prévia.

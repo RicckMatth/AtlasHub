@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -38,7 +38,9 @@
       "workbook-detection.js",
       "filter-dialog.js",
       "excel-active-sheet.ps1",
-      "excel-guidance.js"
+      "excel-guidance.js",
+      "financeiro-library.js",
+      "financeiro-reader.js"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"
@@ -61,6 +63,9 @@
         "from": "native/ExcelMonitor.exe",
         "to": "ExcelMonitor.exe"
       }
+    ],
+    "asarUnpack": [
+      "financeiro-reader.js"
     ]
   }
 }

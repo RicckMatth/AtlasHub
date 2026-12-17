@@ -57,4 +57,4 @@ async function hasAccountSheets(file){
   const book=require('xlsx').read(data,{bookSheets:true});
   return (book.SheetNames||[]).some(containsAccountName);
 }
-module.exports={containsAccountName,hasAccountSheets};
+module.exports={containsAccountName,hasAccountSheets,workbookXml,decodeXml};

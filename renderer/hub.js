@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id);
   const model = { folders: [], workspaces: [], automations: [], history: [], favorites: [], notes: [], itemMeta: {}, selectedPaths: new Set(), pendingWorkspaceItems: [], pendingWorkspaceTargetId: null, contextPath: null, flowPreview: null, profile: null, currentFolder: null, entries: [], flow: null, dragged: -1, bankPaths: [], bankWorkbook: '', bankOutputPath: '', bankSession: null, bankIndex: 0, bankOutput: null, bankDecisions: {}, bankMode: 'merge' };
   let stopMergePreview=()=>{};
-  const pageTitles = {home:'Visão geral',explorer:'Explorador',workspaces:'Áreas de trabalho',automations:'Automações',notes:'Notas'};
+  const pageTitles = {home:'Visão geral',explorer:'Explorador',workspaces:'Áreas de trabalho',automations:'Automações',financeiro:'Financeiro',pdfs:'PDF’s',notes:'Notas'};
   const nodeTypes = {
     'source-folder': {title:'Buscar arquivos',kind:'Origem',icon:'▤',className:'node-source'},
     'source-workspace': {title:'Ler área de trabalho',kind:'Origem',icon:'▦',className:'node-source'},
@@ -20,7 +20,120 @@
   const escape = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rootLabel = p => String(p||'').split(/[\\/]/).filter(Boolean).at(-1) || p;
   function toast(message, error=false) { const el=$('toast'); el.textContent=message;el.classList.toggle('error',error);el.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('visible'),3800); }
-  function showPage(name) { document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer')renderExplorer();if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes(); }
+  function showPage(name) { document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer')renderExplorer();if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro(); }
+  let financeFiles=[],financeListVersion=0,financePreviewVersion=0,financeSelected='';
+  function financeGrid(rows,mini=false){
+    const table=document.createElement('table'),body=document.createElement('tbody');
+    const data=mini?rows.slice(0,7):rows;
+    for(const row of data){
+      const tr=document.createElement('tr');
+      for(const value of (mini?row.slice(0,6):row)){
+        const td=document.createElement('td');td.textContent=value;tr.append(td);
+      }
+      body.append(tr);
+    }
+    table.append(body);return table;
+  }
+  function drawFinanceCards(){
+    const root=$('finance-cards'),query=$('finance-search').value.trim().toLocaleLowerCase('pt-BR');
+    root.replaceChildren();
+    const files=financeFiles.filter(file=>file.name.toLocaleLowerCase('pt-BR').includes(query));
+    if(!files.length){const empty=document.createElement('p');empty.className='finance-empty';empty.textContent='Nenhuma planilha mensal correspondente.';root.append(empty);return;}
+    const version=++financeListVersion,queue=[];
+    for(const file of files){
+      const card=document.createElement('button'),thumb=document.createElement('div'),info=document.createElement('div');
+      card.className='finance-card';thumb.className='finance-thumb';thumb.textContent='Carregando prévia…';info.className='finance-card-info';
+      const title=document.createElement('b'),meta=document.createElement('small');title.textContent=file.name.replace(/\.(xlsx|xlsm)$/i,'');meta.textContent=file.sheetNames.length+' abas · Abrir prévia →';
+      info.append(title,meta);card.append(thumb,info);root.append(card);
+      card.onclick=()=>showFinancePreview(file);
+      queue.push({file,thumb});
+    }
+    let cursor=0;
+    async function worker(){
+      while(cursor<queue.length&&version===financeListVersion){
+        const {file,thumb}=queue[cursor++];
+        try{const preview=await window.atlas.financePreview(file.name);if(version===financeListVersion){thumb.replaceChildren(financeGrid(preview.rows,true));}}
+        catch{thumb.textContent='Prévia indisponível';}
+      }
+    }
+    void Promise.all([worker(),worker()]);
+  }
+  async function loadFinanceiro(){
+    const request=++loadFinanceiro.request;
+    $('finance-status').textContent='Consultando a pasta financeira…';
+    try{
+      const result=await window.atlas.financeList();if(request!==loadFinanceiro.request)return;
+      $('finance-folder').textContent=result.folder;financeFiles=result.files;
+      $('finance-status').textContent=!result.available?'Pasta indisponível. Verifique a unidade G:.':result.files.length+' planilha(s) mensal(is) encontrada(s).'+(result.unreadable?' Alguns arquivos não puderam ser lidos.':'');
+      drawFinanceCards();
+    }catch(error){$('finance-status').textContent=error.message||'Não foi possível consultar a pasta.';}
+  }
+  loadFinanceiro.request=0;
+  async function showFinancePreview(file,sheet){
+    financeSelected=file.name;
+    $('finance-cards').hidden=true;$('finance-status').hidden=true;$('finance-preview').hidden=false;
+    $('finance-title').textContent=file.name;
+    const request=++financePreviewVersion;
+    $('finance-preview-status').textContent='Carregando a aba…';$('finance-grid').replaceChildren();
+    try{
+      const preview=await window.atlas.financePreview(file.name,sheet);
+      if(request!==financePreviewVersion)return;
+      const tabs=$('finance-tabs');tabs.replaceChildren();
+      for(const name of preview.sheetNames){
+        const tab=document.createElement('button');tab.textContent=name;tab.classList.toggle('active',name===preview.sheet);
+        tab.onclick=()=>showFinancePreview(file,name);tabs.append(tab);
+      }
+      $('finance-grid').replaceChildren(financeGrid(preview.rows));
+      $('finance-preview-status').textContent='Prévia das primeiras 24 linhas e 12 colunas · Somente leitura';
+    }catch(error){if(request===financePreviewVersion)$('finance-preview-status').textContent=error.message||'Não foi possível ler a aba.';}
+  }
+  $('finance-back').onclick=()=>{financePreviewVersion++;financeSelected='';$('finance-preview').hidden=true;$('finance-cards').hidden=false;$('finance-status').hidden=false;};
+  $('finance-open').onclick=async()=>{try{if(financeSelected)await window.atlas.financeOpen(financeSelected);}catch(error){toast(error.message,true);}};
+  $('finance-refresh').onclick=loadFinanceiro;
+  $('finance-search').oninput=drawFinanceCards;
+  function openPdfLibraryPage(){
+    const frame=$('pdf-library-frame');
+    if(!frame.src)frame.src='atlas-pdf://viewer/library.html';
+  }
+  let choosingPdfWorkbook=false;
+  function choosePdfWorkbook(books){
+    if(books.length===1)return Promise.resolve(books[0].path);
+    if(choosingPdfWorkbook)return Promise.resolve('');
+    choosingPdfWorkbook=true;
+    const dialog=$('pdf-workbook-dialog'),options=$('pdf-workbook-options');
+    options.replaceChildren();$('confirm-pdf-workbook').disabled=!books.length;
+    books.forEach((book,index)=>{
+      const label=document.createElement('label'),radio=document.createElement('input'),text=document.createElement('span');
+      radio.type='radio';radio.name='pdf-workbook';radio.value=String(index);radio.checked=index===0;
+      const title=document.createElement('b'),path=document.createElement('small');title.textContent=book.name;path.textContent=book.path;
+      text.append(title,path);label.append(radio,text);options.append(label);
+    });
+    return new Promise(resolve=>{
+      dialog.returnValue='';dialog.addEventListener('close',()=>{
+        choosingPdfWorkbook=false;
+        const selected=options.querySelector('input:checked');
+        resolve(dialog.returnValue==='open'&&selected?books[Number(selected.value)].path:'');
+      },{once:true});dialog.showModal();
+    });
+  }
+  window.addEventListener('message',async event=>{
+    const frame=$('pdf-library-frame'),data=event.data;
+    if(event.source!==frame.contentWindow||!data||!['atlas-library-list','atlas-library-read','atlas-library-open'].includes(data.type))return;
+    const reply=(result,transfer=[])=>frame.contentWindow.postMessage({type:'atlas-library-response',id:data.id,...result},'*',transfer);
+    try{
+      if(data.type==='atlas-library-list')reply({list:await window.atlas.listPdfLibrary()});
+      else if(data.type==='atlas-library-read'){
+        const bytes=await window.atlas.readPdfLibrary(data.name);
+        const buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);reply({bytes:buffer},[buffer]);
+      }else{
+        const books=await window.atlas.pdfLibraryWorkbooks();
+        if(!books.length)throw new Error('Abra a planilha no Excel e tente novamente.');
+        const selected=await choosePdfWorkbook(books);
+        if(!selected){reply({error:'Vinculação cancelada.'});return;}
+        await window.atlas.openPdfLibrary(data.name,selected);reply({});
+      }
+    }catch(error){reply({error:error.message||'Não foi possível concluir a operação.'});}
+  });
   function showModal(id) { $(id).hidden=false; }
   function hideModal(id) { $(id).hidden=true; }
   function renderIdentity() { const name=model.profile?.displayName||'Usuário';const initials=name.slice(0,2).toUpperCase();const hour=new Date().getHours();$('greetingSalute').textContent=hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
@@ -206,7 +319,7 @@
     $('newWorkspace').onclick=()=>openWorkspaceForm([...model.selectedPaths]);$('emptyCreateWorkspace').onclick=()=>openWorkspaceForm([...model.selectedPaths]);$('workspaceForm').onsubmit=saveWorkspaceForm;$('confirmWorkspacePick').onclick=confirmWorkspacePick;$('cancelWorkspacePick').onclick=cancelWorkspacePick;$('workspaceItemForm').onsubmit=async e=>{e.preventDefault();const id=$('workspaceTarget').value;for(const item of selectedItems())await window.atlas.addItemToWorkspace({workspaceId:id,path:item});const c=await window.atlas.getConfig();model.workspaces=c.workspaces||[];hideModal('workspaceItemModal');closeContext();renderWorkspaces();renderHome();toast('Itens incluídos na área de trabalho.')};
     document.querySelectorAll('[data-close-modal]').forEach(b=>b.onclick=()=>hideModal(b.dataset.closeModal));document.querySelectorAll('.modal-backdrop').forEach(m=>m.onclick=e=>{if(e.target===m&&m.id!=='bankModal')hideModal(m.id)});
     $('configureAutomaticFilter').onclick=async()=>{try{await window.atlas.configureAutomaticFilter()}catch(e){toast(e.message,true)}};$('openBankMergeAutomation').onclick=()=>bankOpen('merge');$('openBankBasicAutomation').onclick=()=>bankOpen('basic');$('openBankAdvancedAutomation').onclick=()=>bankOpen('advanced');$('closeBankModal').onclick=async()=>{stopMergePreview();if(model.bankSession)await window.atlas.cancelDailyBankBatch(model.bankSession.sessionId);hideModal('bankModal')};$('pickBankPdfs').onclick=async()=>{try{const files=await window.atlas.pickBankPdfs();if(!files.length)return;model.bankPaths=files;$('bankPdfSummary').textContent=`${model.bankPaths.length} arquivo(s) selecionado(s)`;if(model.bankMode==='merge'){showBankPdfOutput('');await chooseBankPdfOutput()}else updateBankExecuteButton()}catch(e){toast(e.message||'Não foi possível selecionar os PDFs.',true)}};$('useCustomBankOrder').onchange=()=>{const custom=$('useCustomBankOrder').checked;$('pickBankWorkbook').hidden=!custom;if(!custom){model.bankWorkbook='';$('bankWorkbookSummary').textContent='Nenhuma pasta de trabalho selecionada'}updateBankExecuteButton()};$('pickBankPdfOutput').onclick=chooseBankPdfOutput;$('pickBankWorkbook').onclick=async()=>{try{const picked=await window.atlas.pickBankWorkbook();if(!picked)return;model.bankWorkbook=picked;$('bankWorkbookSummary').textContent=model.bankWorkbook.split(/[\\/]/).pop()||'Nenhuma pasta de trabalho selecionada';updateBankExecuteButton()}catch(e){toast(e.message,true)}};$('analyzeBankBatch').onclick=analyzeBankBatch;
-    $('reopenCrossAnalysis').onclick=async()=>{try{await window.atlas.reopenCrossAnalysis()}catch(e){toast(e.message,true)}};
+
     $('excelDiagnostics').onclick=async()=>{try{await window.atlas.excelDiagnostics()}catch(e){toast(e.message,true)}};
     $('newAutomation').onclick=()=>createTemplate('custom');$('scheduleNotice').onclick=()=>createTemplate('notification');$('newNote').onclick=()=>openNoteForm();document.querySelector('[data-create-note]').onclick=()=>openNoteForm();$('noteForm').onsubmit=saveNoteForm;document.querySelectorAll('[data-context-action]').forEach(b=>b.onclick=()=>contextAction(b.dataset.contextAction));$('closeContext').onclick=closeContext;$('contextBackdrop').onclick=e=>{if(e.target.id==='contextBackdrop')closeContext()};document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>createTemplate(b.dataset.template));$('automationGuide').onclick=()=>toast('Escolha um modelo ou crie uma automação. No editor, defina origem, arquivos de entrada, tratamentos e destino; o resumo à direita acompanha a configuração.');$('flowEditor').addEventListener('change',syncFlowEditor);$('flowEditor').addEventListener('click',e=>{const mode=e.target.closest('[data-flow-mode]');if(mode)setFlowMode(mode.dataset.flowMode)});$('flowEditor').addEventListener('input',syncFlowLive);$('flowName').oninput=()=>{$('flowSummary').innerHTML=flowSummaryMarkup()};$('previewFlow').onclick=previewFlow;$('saveFlow').onclick=saveFlow;$('runFlow').onclick=runFlow;
     document.querySelector('[data-open-assistant]').onclick=()=>{$('legacyAssistant').hidden=false;$('assistantClose').focus()};$('assistantClose').onclick=()=>$('legacyAssistant').hidden=true;

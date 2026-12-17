@@ -90,6 +90,23 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');
     return replaceViewerPdf(entry,await resolveLibraryPdf(name));
   });
+  ipcMain.handle('pdf-library-list',()=>listPdfLibrary());
+  ipcMain.handle('pdf-library-read',async(_,name)=>{
+    const file=await resolveLibraryPdf(name);
+    return new Uint8Array(await fs.promises.readFile(file));
+  });
+  function libraryWorkbooks(){
+    return [...bookNames.values()].map(file=>({path:file,name:path.basename(file)}))
+      .sort((a,b)=>Number(Boolean(lastExcelState?.workbook&&samePath(b.path,lastExcelState.workbook)))-Number(Boolean(lastExcelState?.workbook&&samePath(a.path,lastExcelState.workbook)))||a.name.localeCompare(b.name,'pt-BR'));
+  }
+  ipcMain.handle('pdf-library-workbooks',()=>libraryWorkbooks());
+  ipcMain.handle('pdf-library-open',async(_,name,workbook)=>{
+    const book=libraryWorkbooks().find(item=>item.path===workbook);
+    if(!book)throw new Error('A planilha selecionada não está aberta no Excel. Atualize a seleção.');
+    const pdf=await resolveLibraryPdf(name);
+    const existing=[...viewers.values()].find(entry=>samePath(entry.settings.workbook,book.path)&&!entry.win.isDestroyed());
+    return openViewer(existing?.id||('auto:'+normalized(book.path)),{workbook:book.path,pdf},false,book.name,true);
+  });
   ipcMain.handle('account-viewer-auto-copy',async(event,enabled)=>{
     const entry=viewers.get(event.sender.id);if(!entry)return false;
     entry.autoCopy=enabled===true;guidance.cancel(entry);
@@ -97,13 +114,14 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     entry.lastCopiedKey=entry.selectionGuideKey||null;
     return entry.autoCopy;
   });
-  let monitor=null,busy=false,lastExcelState=null,openBooks=null,stopping=false,monitorMode='iniciando';
+  let monitor=null,busy=false,lastExcelState=null,openBooks=null,bookNames=new Map(),stopping=false,monitorMode='iniciando';
   const offered=new Set();
   let diagnostics={mode:'iniciando',signalAt:null,stateAt:null,recognizedAt:null,promptAt:null,source:'',recognitionMs:null,signalLatencyMs:null};
   const normalized=file=>path.resolve(file).toLowerCase();
   function receiveBooks(files){
     if(!Array.isArray(files))return;
-    openBooks=new Set(files.filter(Boolean).map(normalized));
+    bookNames=new Map(files.filter(Boolean).map(file=>[normalized(file),file]));
+    openBooks=new Set(bookNames.keys());
     for(const entry of viewers.values()){
       const key=normalized(entry.settings.workbook);
       if(openBooks.has(key))entry.seenOpen=true;
