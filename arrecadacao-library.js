@@ -1,6 +1,7 @@
 const fs=require('fs'),path=require('path');
-const {sessionMemo,readSessionWorkbook,clearWorkbookCache}=require('./workbook-session-cache');
-const DEFAULT_ARRECADACAO_FOLDER=String.raw`G:\DICOF\Financeiro 2026\01 - ARRECADAÇÃO`;
+const {sessionMemo,readSessionWorkbook,clearWorkbookCache,forgetSessionMemo,warmWorkbooks,snapshotWorkbooks}=require('./workbook-session-cache');
+const {workbookSheetNames}=require('./workbook-detection');
+const DEFAULT_ARRECADACAO_FOLDER=String.raw`I:\DICOF\Financeiro 2026\01 - ARRECADAÇÃO`;
 const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const plain=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 function monthOf(name){
@@ -19,7 +20,7 @@ async function scanArrecadacao(folder){
     while(cursor<candidates.length){
       const name=candidates[cursor++];
       try{
-        const {sheetNames}=await readSessionWorkbook(path.join(folder,name),{profile:'arrec',metadata:true});
+        const sheetNames=await workbookSheetNames(path.join(folder,name));
         if(!sheetNames?.length)throw new Error('Sem abas');
         await sessionMemo(path.join(folder,name),'arrec-validated',()=>path.join(folder,name));
         files.push({name,month:monthOf(name),sheetNames});
@@ -28,6 +29,9 @@ async function scanArrecadacao(folder){
   }
   await Promise.all(Array.from({length:Math.min(3,candidates.length)},scan));
   files.sort((a,b)=>(a.month??99)-(b.month??99)||a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
+  const snapshots=await snapshotWorkbooks(files.map(f=>path.join(folder,f.name)));
+  for(let i=files.length-1;i>=0;i--)if(!snapshots[i]){files.splice(i,1);unreadable++;}
+  if(files.length)warmWorkbooks(folder,files.map(f=>path.join(folder,f.name)),'arrec');
   return {folder,available:true,files,unreadable};
 }
 async function resolveArrecadacao(name,folder=DEFAULT_ARRECADACAO_FOLDER){
@@ -43,7 +47,9 @@ async function resolveArrecadacao(name,folder=DEFAULT_ARRECADACAO_FOLDER){
 }
 async function listArrecadacao(folder=DEFAULT_ARRECADACAO_FOLDER,refresh=false){
   if(refresh)await clearWorkbookCache(folder);
-  return sessionMemo(folder,'arrec-list',()=>scanArrecadacao(folder));
+  const result=await sessionMemo(folder,'arrec-list',()=>scanArrecadacao(folder));
+  if(!result.available||result.unreadable)forgetSessionMemo(folder,'arrec-list');
+  return result;
 }
 async function previewArrecadacao(name,sheet,offset=0,columnOffset=0,folder=DEFAULT_ARRECADACAO_FOLDER){
   if(typeof name!=='string'||!name||/[\\/]/.test(name)||!/\.(xls|xlsx|xlsm|xlsb)$/i.test(name))throw new Error('Nome de planilha inválido.');

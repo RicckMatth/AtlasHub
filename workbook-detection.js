@@ -69,4 +69,14 @@ async function workbookAccountKeys(file){
   }
   return [...new Set(names.map(worksheetAccountKey).filter(Boolean))];
 }
-module.exports={containsAccountName,hasAccountSheets,workbookXml,decodeXml,workbookAccountKeys};
+async function workbookSheetNames(file){
+  if(/\.(xlsx|xlsm)$/i.test(file)){
+    try{
+      const xml=await workbookXml(file);
+      const names=[...xml.matchAll(/<sheet\b[^>]*\bname="([^"]*)"/gi)].map(m=>decodeXml(m[1]));
+      if(names.length)return names;
+    }catch{/* Some workbooks require the general reader. */}
+  }
+  return (await require('./workbook-session-cache').readSessionWorkbook(file,{metadata:true})).sheetNames;
+}
+module.exports={containsAccountName,hasAccountSheets,workbookXml,decodeXml,workbookAccountKeys,workbookSheetNames};

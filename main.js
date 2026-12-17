@@ -19,10 +19,20 @@ function registerPdfPreviewProtocol(){
     try{const data=await fs.promises.readFile(file);const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':/\.m?js$/.test(name)?'text/javascript; charset=utf-8':'application/octet-stream';return new Response(data,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff'}})}catch{return new Response('Not found',{status:404})}
   });
 }
+const {DEFAULT_FINANCE_ROOT,DAILY_SUB,ARREC_SUB,createFinancialPaths}=require('./financial-paths');
+const financialPaths=createFinancialPaths({configured:()=>config().financialRoot||''});
+let detectedFinancialRoot='';
+async function getFinancialRoot(refresh=false){
+  const root=await financialPaths.resolve({refresh});
+  detectedFinancialRoot=root;return root;
+}
+async function getDailyRoot(){const root=await getFinancialRoot();return root?path.join(root,DAILY_SUB):'';}
+async function getPdfFolder(){const root=await getDailyRoot();return root?path.join(root,'12 - DEZEMBRO'):'';}
+async function requireFinancialRoot(){const root=await getFinancialRoot();if(!root)throw new Error('Pasta financeira indisponível. Selecione a pasta financeira em Financeiro.');return root;}
 const financeLibrary=require('./financeiro-library');
 const arrecadacaoLibrary=require('./arrecadacao-library');
-const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile});
-const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow,rememberUnified:rememberUnifiedPdf});
+const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile,getPdfFolder});
+const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow,rememberUnified:rememberUnifiedPdf,getDailyRoot});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);
@@ -31,7 +41,7 @@ function saveConfig(v){fs.mkdirSync(path.dirname(CONFIG()),{recursive:true});fs.
 function filesIn(folders){const out=[];const seen=new Set();function addFile(file){if(seen.has(file))return;seen.add(file);try{const stat=fs.statSync(file);out.push({name:path.basename(file),path:file,type:path.extname(file).slice(1).toLowerCase(),size:stat.size,modified:stat.mtimeMs})}catch{}}function walk(dir){let stat;try{stat=fs.statSync(dir)}catch{return}if(stat.isFile()){if(supported.has(path.extname(dir).toLowerCase()))addFile(dir);return}let entries=[];try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const entry of entries){if(entry.name.startsWith('.')||entry.name.toLowerCase()==='$recycle.bin'||entry.name.toLowerCase()==='atlas_hub_resultados')continue;const item=path.join(dir,entry.name);if(entry.isDirectory())walk(item);else if(supported.has(path.extname(entry.name).toLowerCase()))addFile(item)}}folders.forEach(walk);return out}
 function userProfile(){const home=process.env.USERPROFILE||os.homedir();return {name:path.basename(path.resolve(home)),home:path.resolve(home),displayName:path.basename(path.resolve(home))}}
 let networkShares=null,networkDiscovery=null;function discoverNetworkShares(force=false){if(process.platform!=='win32')return Promise.resolve([]);if(networkShares&&!force)return Promise.resolve(networkShares);if(networkDiscovery)return networkDiscovery;networkDiscovery=new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4' | ForEach-Object {$_.ProviderName}"],{windowsHide:true,timeout:4000,encoding:'utf8'},(_,stdout)=>{networkShares=String(stdout||'').split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('\\\\'));networkDiscovery=null;resolve(networkShares)}));return networkDiscovery}
-function accessibleRoots(){const roots=new Set();const add=value=>{if(!value)return;const absolute=path.resolve(value);try{if(fs.statSync(absolute).isDirectory()&&fs.accessSync(absolute,fs.constants.R_OK)===undefined)roots.add(absolute)}catch{}};add(os.homedir());if(process.platform==='win32'){add(DEFAULT_PDF_FOLDER);for(let code=67;code<=90;code++)add(String.fromCharCode(code)+':\\')}else{add('/');}for(const name of ['Desktop','Documents','Downloads','Pictures','Videos','Music'])add(path.join(os.homedir(),name));for(const folder of config().folders||[])add(folder);for(const share of networkShares||[])add(share);add(path.join(app.getPath('userData'),'Backups'));return [...roots].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'}))}
+function accessibleRoots(){const roots=new Set();const add=value=>{if(!value)return;const absolute=path.resolve(value);try{if(fs.statSync(absolute).isDirectory()&&fs.accessSync(absolute,fs.constants.R_OK)===undefined)roots.add(absolute)}catch{}};add(os.homedir());if(process.platform==='win32'){add(DEFAULT_PDF_FOLDER);for(let code=67;code<=90;code++)add(String.fromCharCode(code)+':\\')}else{add('/');}for(const name of ['Desktop','Documents','Downloads','Pictures','Videos','Music'])add(path.join(os.homedir(),name));add(config().financialRoot);add(detectedFinancialRoot);for(const folder of config().folders||[])add(folder);for(const share of networkShares||[])add(share);add(path.join(app.getPath('userData'),'Backups'));return [...roots].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'}))}
 function authorizedRoot(target){const absolute=path.resolve(String(target||''));const roots=accessibleRoots();for(const folder of roots){const root=path.resolve(folder);const prefix=root.endsWith(path.sep)?root:root+path.sep;if(absolute!==root&&!absolute.startsWith(prefix))continue;try{const realRoot=fs.realpathSync(root);let probe=absolute;while(!fs.existsSync(probe)){const parent=path.dirname(probe);if(parent===probe)break;probe=parent}const realProbe=fs.realpathSync(probe);const relative=path.relative(realRoot,realProbe);if(relative===''||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))return folder}catch{}}return null}
 function listDirectory(target){const root=authorizedRoot(target);if(!root)throw new Error('Esta pasta não está acessível neste perfil do Windows.');const dir=path.resolve(target);const entries=fs.readdirSync(dir,{withFileTypes:true});return entries.filter(e=>!e.name.startsWith('.')&&e.name.toLowerCase()!=='$recycle.bin').map(e=>{const full=path.join(dir,e.name);let stat;try{stat=fs.statSync(full);if(stat.isDirectory())fs.accessSync(full,fs.constants.R_OK)}catch{return null}return {name:e.name,path:full,isDirectory:stat.isDirectory(),type:stat.isDirectory()?'pasta':path.extname(e.name).slice(1).toLowerCase()||'arquivo',size:stat.size,modified:stat.mtimeMs}}).filter(Boolean).sort((a,b)=>Number(b.isDirectory)-Number(a.isDirectory)||a.name.localeCompare(b.name,'pt-BR',{numeric:true,sensitivity:'base'}))}
 function managedCopyRoot(){return path.resolve(app.getPath('userData'),'Trabalhos')}
@@ -111,18 +121,35 @@ ipcMain.handle('add-item-to-workspace',(_,payload)=>addItemToWorkspace(payload))
 ipcMain.handle('save-note',(_,note)=>saveNote(note));
 ipcMain.handle('delete-note',(_,id)=>deleteNote(id));
 ipcMain.handle('files',(_,folders)=>filesIn(folders||[]));
-ipcMain.handle('arrecadacao-list',(_,refresh)=>arrecadacaoLibrary.listArrecadacao(undefined,refresh===true));
-ipcMain.handle('arrecadacao-preview',(_,name,sheet,offset,columns)=>arrecadacaoLibrary.previewArrecadacao(name,sheet,offset,columns));
+ipcMain.handle('choose-financial-root',async event=>{
+  const win=BrowserWindow.fromWebContents(event.sender),options={title:'Selecionar pasta Financeiro',defaultPath:(await getFinancialRoot())||config().financialRoot||DEFAULT_FINANCE_ROOT,properties:['openDirectory']};
+  const result=win?await dialog.showOpenDialog(win,options):await dialog.showOpenDialog(options);
+  if(result.canceled||!result.filePaths[0])return false;
+  const folder=path.resolve(result.filePaths[0]);
+  if(!(await fs.promises.stat(folder)).isDirectory())throw new Error('Selecione uma pasta válida.');
+  const c=config();c.financialRoot=folder;saveConfig(c);detectedFinancialRoot='';financialPaths.invalidate();
+  return true;
+});
+ipcMain.handle('arrecadacao-list',async(_,refresh)=>{
+  const root=await getFinancialRoot(refresh===true);
+  if(!root)return {folder:path.join(config().financialRoot||DEFAULT_FINANCE_ROOT,ARREC_SUB),available:false,files:[],unreadable:0};
+  return arrecadacaoLibrary.listArrecadacao(path.join(root,ARREC_SUB),refresh===true);
+});
+ipcMain.handle('arrecadacao-preview',async(_,name,sheet,offset,columns)=>arrecadacaoLibrary.previewArrecadacao(name,sheet,offset,columns,path.join(await requireFinancialRoot(),ARREC_SUB)));
 ipcMain.handle('arrecadacao-open',async(_,name)=>{
-  const file=await arrecadacaoLibrary.resolveArrecadacao(name);
+  const file=await arrecadacaoLibrary.resolveArrecadacao(name,path.join(await requireFinancialRoot(),ARREC_SUB));
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
   return true;
 });
-ipcMain.handle('finance-list',(_,refresh)=>financeLibrary.listFinanceiro(undefined,refresh===true));
-ipcMain.handle('finance-preview',(_,name,sheet)=>financeLibrary.previewFinanceiro(name,sheet));
+ipcMain.handle('finance-list',async(_,refresh)=>{
+  const root=await getFinancialRoot(refresh===true);
+  if(!root)return {folder:config().financialRoot||DEFAULT_FINANCE_ROOT,available:false,files:[],unreadable:0};
+  return financeLibrary.listFinanceiro(root,refresh===true);
+});
+ipcMain.handle('finance-preview',async(_,name,sheet)=>financeLibrary.previewFinanceiro(name,sheet,await requireFinancialRoot()));
 ipcMain.handle('finance-open',async(_,name)=>{
-  const file=await financeLibrary.resolveFinanceiro(name);
+  const file=await financeLibrary.resolveFinanceiro(name,await requireFinancialRoot());
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
   return true;
@@ -141,7 +168,7 @@ ipcMain.handle('save-automation',(_,flow)=>saveAutomation(flow));
 ipcMain.handle('delete-automation',(_,id)=>{const c=config();c.automations=c.automations.filter(x=>x.id!==id);saveConfig(c);return c.automations});
 ipcMain.handle('preview-visual-automation',(_,flow)=>previewVisualAutomation(flow));
 ipcMain.handle('pick-bank-pdfs',async()=>{const result=await dialog.showOpenDialog({properties:['openFile','multiSelections'],filters:[{name:'Arquivos PDF',extensions:['pdf']}]});return result.canceled?[]:result.filePaths.filter(isAuthorizedFile)});
-ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath,preferLibrary)=>{let destination=String(defaultPath||'Extratos_Unificados.pdf');if(preferLibrary){try{if((await fs.promises.stat(DEFAULT_PDF_FOLDER)).isDirectory())destination=path.join(DEFAULT_PDF_FOLDER,path.basename(destination));}catch{}}const result=await dialog.showSaveDialog({title:'Salvar PDF unificado',buttonLabel:'Salvar PDF',defaultPath:destination,filters:[{name:'Arquivo PDF',extensions:['pdf']}]});if(result.canceled||!result.filePath)return '';return path.extname(result.filePath).toLowerCase()==='.pdf'?result.filePath:`${result.filePath}.pdf`});
+ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath,preferLibrary)=>{let destination=String(defaultPath||'Extratos_Unificados.pdf');if(preferLibrary){try{const folder=await getPdfFolder();if(folder&&(await fs.promises.stat(folder)).isDirectory())destination=path.join(folder,path.basename(destination));}catch{}}const result=await dialog.showSaveDialog({title:'Salvar PDF unificado',buttonLabel:'Salvar PDF',defaultPath:destination,filters:[{name:'Arquivo PDF',extensions:['pdf']}]});if(result.canceled||!result.filePath)return '';return path.extname(result.filePath).toLowerCase()==='.pdf'?result.filePath:`${result.filePath}.pdf`});
 ipcMain.handle('pick-bank-workbook',async()=>{const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Pasta de trabalho Excel',extensions:['xlsx']}]});return result.canceled?'':(result.filePaths||[]).find(isAuthorizedFile)||''});
 ipcMain.handle('last-ordering-workbook',()=>{
   const file=config().lastOrderingWorkbook;
@@ -150,13 +177,15 @@ ipcMain.handle('last-ordering-workbook',()=>{
 ipcMain.handle('analyze-daily-bank-batch',async(event,payload)=>{
   if(payload?.mode!=='merge')return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
   const {inspectMergePlan,moveBlockedDocuments,blockingDirectory}=require('./bank-extras');
-  const {DAILY_ROOT,samePath}=require('./daily-bank-watcher');
+  const {samePath}=require('./daily-bank-watcher');
   if(!Array.isArray(payload.pdfPaths)||payload.pdfPaths.length>250)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
   if(payload.outputPath&&payload.pdfPaths.some(file=>samePath(file,payload.outputPath)))
     throw new Error('O arquivo de saída não pode substituir um dos PDFs selecionados.');
   const plan=await inspectMergePlan(payload.pdfPaths,bankAutomation,isAuthorizedFile);
   if(!plan||!plan.extras.length)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
   const {extras}=plan;
+  const DAILY_ROOT=await getDailyRoot();
+  if(!DAILY_ROOT)throw new Error('Pasta de extratos indisponível para encaminhar documentos excedentes.');
   const session=await bankAutomation.analyzeDailyBatch({...payload,pdfPaths:plan.files,date:plan.date},isAuthorizedFile);
   if(session.mergeIssues.length)return session;
   let results;
@@ -183,11 +212,11 @@ function rememberUnifiedPdf(result){
   }catch(error){return {...result,rememberWarning:'O PDF foi criado, mas o Atlas não conseguiu memorizar o caminho.'};}
   return result;
 }
-ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.runDailyMergeBatch(sessionId)));const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
+ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=await dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.runDailyMergeBatch(sessionId)));const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
 ipcMain.handle('read-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou. Abra o PDF pelo botão de resultado.');return new Uint8Array(await fs.promises.readFile(file))});
 ipcMain.handle('open-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou.');const error=await shell.openPath(file);if(error)throw new Error(error);return true});
 ipcMain.handle('release-merge-preview',(_,id)=>mergePreviews.delete(String(id)));
-ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.finalizeDailyBatch(sessionId)));if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
+ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=await dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.finalizeDailyBatch(sessionId)));if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});

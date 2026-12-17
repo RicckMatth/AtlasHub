@@ -1,6 +1,6 @@
 const {parentPort,workerData}=require('worker_threads');
 const XLSX=require(workerData.xlsxPath);
-const books=new Map();
+const books=new Map(),sources=new Map();
 function preview(entry,options){
   const names=entry.book.SheetNames,profile=options.profile;
   const sheetName=options.sheet||(profile==='finance'?names.find(n=>/[0-9].*[-–][0-9X]/i.test(n)):
@@ -22,12 +22,22 @@ function preview(entry,options){
 parentPort.on('message',({id,file,options})=>{
   try{
     if(options.dropFolder){
-      for(const name of books.keys())if((process.platform==='win32'?require('path').dirname(name).toLowerCase():require('path').dirname(name))===options.dropFolder)books.delete(name);
+      for(const name of new Set([...books.keys(),...sources.keys()]))if((process.platform==='win32'?require('path').dirname(name).toLowerCase():require('path').dirname(name))===options.dropFolder){books.delete(name);sources.delete(name);}
       parentPort.postMessage({id,result:true});return;
+    }
+    if(options.snapshot){
+      if(!books.has(file)&&!sources.has(file))sources.set(file,require('fs').readFileSync(file));
+      parentPort.postMessage({id,result:true});return;
+    }
+    if(options.metadata){
+      const names=books.get(file)?.book.SheetNames||XLSX.readFile(file,{bookSheets:true}).SheetNames||[];
+      parentPort.postMessage({id,result:{sheetNames:names}});return;
     }
     let entry=books.get(file);
     if(!entry){
-      const book=XLSX.readFile(file,{cellFormula:false,cellHTML:false,cellStyles:false});
+      const settings={cellFormula:false,cellHTML:false,cellStyles:false};
+      const book=sources.has(file)?XLSX.read(sources.get(file),{...settings,type:'buffer'}):XLSX.readFile(file,settings);
+      sources.delete(file);
       if(!book.SheetNames?.length)throw new Error('A planilha não possui abas.');
       entry={book,previews:new Map(),prepared:new Set()};books.set(file,entry);
     }

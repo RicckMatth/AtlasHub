@@ -4,7 +4,13 @@ const bank=require('./bank-automation');
 const {DEFAULT_PDF_FOLDER,listPdfLibrary,resolveLibraryPdf}=require('./pdf-library');
 const {containsAccountName,hasAccountSheets,workbookAccountKeys}=require('./workbook-detection');
 
-module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile}){
+module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile,getPdfFolder}){
+  async function pdfFolder(){
+    if(!getPdfFolder)return DEFAULT_PDF_FOLDER;
+    const folder=await getPdfFolder();
+    if(!folder)throw new Error('Pasta de extratos indisponível. Selecione a pasta financeira em Financeiro.');
+    return folder;
+  }
   const filterDialogs=require('./filter-dialog')({ipcMain,dialog,BrowserWindow});
   const viewers=new Map();
   const previousByWorkbook=new Map();
@@ -94,15 +100,15 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   });
   ipcMain.handle('account-viewer-library',async event=>{
     if(!viewers.has(event.sender.id))throw new Error('Consulta encerrada.');
-    return listPdfLibrary();
+    return listPdfLibrary(await pdfFolder());
   });
   ipcMain.handle('account-viewer-select-library-pdf',async(event,name,account)=>{
     const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');
-    return replaceViewerPdf(entry,await resolveLibraryPdf(name),account);
+    return replaceViewerPdf(entry,await resolveLibraryPdf(name,await pdfFolder()),account);
   });
-  ipcMain.handle('pdf-library-list',()=>listPdfLibrary());
+  ipcMain.handle('pdf-library-list',async()=>listPdfLibrary(await pdfFolder()));
   ipcMain.handle('pdf-library-read',async(_,name)=>{
-    const file=await resolveLibraryPdf(name);
+    const file=await resolveLibraryPdf(name,await pdfFolder());
     return new Uint8Array(await fs.promises.readFile(file));
   });
   function libraryWorkbooks(){
@@ -111,7 +117,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   }
   ipcMain.handle('pdf-library-workbooks',()=>eligibleBooks());
   ipcMain.handle('pdf-library-open',async(_,name,workbook)=>{
-    const pdf=await resolveLibraryPdf(name);
+    const pdf=await resolveLibraryPdf(name,await pdfFolder());
     if(!workbook)return openViewer('library:'+normalized(pdf),{workbook:'',pdf},false,path.basename(pdf),true);
     const book=libraryWorkbooks().find(item=>item.path===workbook);
     if(!book)throw new Error('A planilha selecionada não está aberta no Excel. Atualize a seleção.');
@@ -211,14 +217,14 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   }
   async function choosePdf(parent=null){
     const options={
-      title:'Selecione o PDF unificado para esta consulta',defaultPath:DEFAULT_PDF_FOLDER,
+      title:'Selecione o PDF unificado para esta consulta',defaultPath:await pdfFolder().catch(()=>config().financialRoot||DEFAULT_PDF_FOLDER),
       properties:['openFile'],filters:[{name:'PDF',extensions:['pdf']}]
     };
     const selection=parent?await dialog.showOpenDialog(parent,options):await dialog.showOpenDialog(options);
     return selection.canceled?'':selection.filePaths[0]||'';
   }
   async function recentPdf(){
-    const library=await listPdfLibrary();
+    const library=await pdfFolder().then(folder=>listPdfLibrary(folder)).catch(()=>({available:false,files:[]}));
     if(library.available&&library.files.length)return path.join(library.folder,library.files[0].name);
     const file=config().lastUnifiedPdf?.path;
     if(!file||path.extname(file).toLowerCase()!=='.pdf')return '';

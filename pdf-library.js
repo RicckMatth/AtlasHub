@@ -2,7 +2,7 @@ const fs=require('fs');
 const path=require('path');
 
 // Default Windows location for the daily statements. Access remains subject to Windows permissions.
-const DEFAULT_PDF_FOLDER=String.raw`G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO`;
+const DEFAULT_PDF_FOLDER=String.raw`I:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO`;
 
 function dateFromPdfName(name) {
   const match=String(name).match(/(?:^|[^\d])(\d{1,2})[._ -](\d{1,2})(?:[._ -](\d{4}|\d{2}))?(?=[^\d]|$)/);
@@ -34,7 +34,7 @@ async function resolveLibraryPdf(name,folder=DEFAULT_PDF_FOLDER) {
   if(typeof name!=='string'||!name||name.includes('/')||name.includes('\\')||! /\.pdf$/i.test(name))
     throw new Error('Selecione um PDF válido da pasta de extratos.');
   const listing=await listPdfLibrary(folder);
-  if(!listing.available)throw new Error('A pasta de extratos está indisponível. Verifique a unidade G:.');
+  if(!listing.available)throw new Error('A pasta de extratos está indisponível. Verifique a conexão com a pasta financeira.');
   const item=listing.files.find(file=>file.name===name);
   if(!item)throw new Error('O PDF não está mais na pasta de extratos. Atualize a lista.');
   const target=path.join(folder,item.name);

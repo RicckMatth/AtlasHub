@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 
-const DAILY_ROOT=String.raw`G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS`;
+const DAILY_ROOT=String.raw`I:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS`;
 const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 function monthName(month){return String(month).padStart(2,'0')+' - '+MONTHS[month-1];}
 function localDate(date){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');}
@@ -123,7 +123,7 @@ async function mapLimited(items,limit,fn){
   }));
   return results;
 }
-function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
+function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
   quietMs=12000,intervalMs=5000,pairGraceMs=25000,manualDelayMs=1200,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
   const cache=new Map(),dismissed=new Set();let timer=null,inFlight=null,enabled=true,lastStatus={state:'starting'},pending=false;
   function status(value){lastStatus={...value,enabled};onStatus(lastStatus);return lastStatus;}
@@ -134,10 +134,16 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
   }
   async function runScan(manual){
     if(!enabled&&!manual)return lastStatus;
+    if(getRoot){
+      const resolved=await Promise.resolve().then(getRoot).catch(()=> '');
+      if(!resolved){cache.clear();dismissed.clear();return status({state:'unavailable',root:'',count:0,message:'Pasta financeira indisponível. Verifique a conexão ou selecione a pasta em Financeiro.'});}
+      if(!root||!samePath(root,resolved)){root=resolved;cache.clear();dismissed.clear();}
+    }
     if(manual||['starting','unavailable'].includes(lastStatus.state))status({state:'checking',root,message:'Verificando PDFs na pasta…'});
     let files;
     try{files=await readEntries();}
-    catch(error){return status({state:'unavailable',root,message:'Pasta indisponível. Verifique a unidade G: e a conexão.'});}
+    catch(error){return status({state:'unavailable',root,message:'Pasta indisponível. Verifique a unidade de rede e a conexão.'});}
+    if(!files.length){cache.clear();dismissed.clear();return status({state:'watching',root,count:0,recognized:0,pairs:0,waiting:0,errors:0,ignored:0,message:'Aguardando novos extratos na pasta.'});}
     const stats=await mapLimited(files,8,async file=>{
       try{const stat=await fs.promises.stat(file);return stat.isFile()?stat:null;}catch{return null;}
     });
@@ -189,7 +195,7 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
       else if(item.ignored)ignored++;
       else if(item.error)errors++;
     }
-    if(!manual){
+     {
       let latest;try{latest=await readEntries();}catch{return status({state:'unavailable',root,message:'Não foi possível reler a pasta.'});}
       if(files.length!==latest.length||files.some((f,i)=>f!==latest[i]))
         return status({state:'waiting',root,count:latest.length,message:'Novos arquivos chegaram. Aguardando a próxima verificação.'});
@@ -204,7 +210,15 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
     if(batch)batch.unreadableCount=errors;
     if(!manual&&batch&&batch.extras.some(item=>item.reason==='Extrato sem par ou excedente')&&time-lastChange<pairGraceMs)
       return status({state:'waiting',root,...counts,message:'Pares incompletos. Aguardando possíveis extratos complementares antes de oferecer a unificação.'});
-    const completed=new Set(processed()),offer=batch&&!completed.has(batch.fingerprint)&&!dismissed.has(batch.fingerprint);
+    const completed=new Set(processed());
+    let offer=batch&&!completed.has(batch.fingerprint)&&!dismissed.has(batch.fingerprint);
+    if(offer){
+      const current=await mapLimited([...batch.snapshots,...(batch.extras||[])],8,async item=>{
+        try{const stat=await fs.promises.stat(item.file);return stat.isFile()&&signature(stat)===item.size+':'+item.mtimeMs;}catch{return false;}
+      });
+      if(current.some(ok=>!ok)){cache.clear();return status({state:'waiting',root,count:files.length,message:'Os PDFs mudaram durante a verificação. Uma nova leitura será feita.'});}
+      batch.root=root;
+    }
     const message=files.length>250?'Mais de 250 PDFs na pasta. Confira o lote antes de unificar.':offer?`${batch.pairs} par(es) identificado(s)`+(errors?` · ${errors} arquivo(s) inacessível(is) mantido(s) na pasta.`:''):
       files.length?`${files.length} PDF(s) encontrado(s) · ${counts.recognized} extrato(s) reconhecido(s) · ${ignored} ignorado(s) · ${batch?.pairs||0} par(es) disponível(is).`:'Aguardando novos extratos na pasta.';
     status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,message});

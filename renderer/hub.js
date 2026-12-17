@@ -91,9 +91,11 @@
     $('finance-status').textContent='Consultando a pasta financeira…';
     try{
       const result=await window.atlas.financeList(refresh);if(request!==loadFinanceiro.request)return;
-      loadFinanceiro.loaded=result.available;
+      loadFinanceiro.loaded=result.available&&!result.unreadable;
+      clearTimeout(loadFinanceiro.retryTimer);
+      if(result.available&&result.unreadable)loadFinanceiro.retryTimer=setTimeout(()=>void loadFinanceiro(),15000);
       $('finance-folder').textContent=result.folder;financeFiles=result.files;
-      $('finance-status').textContent=!result.available?'Pasta indisponível. Verifique a unidade G:.':result.files.length+' planilha(s) mensal(is) encontrada(s).'+(result.unreadable?' Alguns arquivos não puderam ser lidos.':'');
+      $('finance-status').textContent=!result.available?'Pasta indisponível. Verifique a unidade de rede ou altere a pasta.':result.files.length+' planilha(s) mensal(is) encontrada(s).'+(result.unreadable?' Alguns arquivos não puderam ser lidos.':'');
       drawFinanceCards();
     }catch(error){if(request===loadFinanceiro.request)$('finance-status').textContent=error.message||'Não foi possível consultar a pasta.';}
     finally{if(request===loadFinanceiro.request)loadFinanceiro.loading=false;}
@@ -117,6 +119,14 @@
       $('finance-preview-status').textContent='Prévia das primeiras 24 linhas e 12 colunas · Somente leitura';
     }catch(error){if(request===financePreviewVersion)$('finance-preview-status').textContent=error.message||'Não foi possível ler a aba.';}
   }
+  $('finance-folder-select').onclick=async()=>{
+    try{
+      if(!await window.atlas.chooseFinancialRoot())return;
+      loadFinanceiro.loaded=false;loadArrecadacao.loaded=false;
+      await Promise.all([loadFinanceiro(true),loadArrecadacao(true)]);
+      toast('Pasta financeira atualizada.');
+    }catch(error){toast(error.message,true);}
+  };
   $('finance-back').onclick=()=>{financePreviewVersion++;financeSelected='';$('finance-preview').hidden=true;$('finance-cards').hidden=false;$('finance-status').hidden=false;};
   $('finance-open').onclick=async()=>{try{if(financeSelected)await window.atlas.financeOpen(financeSelected);}catch(error){toast(error.message,true);}};
   $('finance-refresh').onclick=()=>loadFinanceiro(true);
@@ -153,9 +163,11 @@
     const request=++loadArrecadacao.request;$('arrec-status').textContent='Consultando a pasta de arrecadação…';
     try{
       const result=await window.atlas.arrecadacaoList(refresh);if(request!==loadArrecadacao.request)return;
-      loadArrecadacao.loaded=result.available;
+      loadArrecadacao.loaded=result.available&&!result.unreadable;
+      clearTimeout(loadArrecadacao.retryTimer);
+      if(result.available&&result.unreadable)loadArrecadacao.retryTimer=setTimeout(()=>void loadArrecadacao(),15000);
       $('arrec-folder').textContent=result.folder;arrecFiles=result.files;
-      $('arrec-status').textContent=!result.available?'Pasta indisponível. Verifique a unidade G:.':result.files.length+' planilha(s) encontrada(s).'+(result.unreadable?' '+result.unreadable+' arquivo(s) não puderam ser lidos.':'');
+      $('arrec-status').textContent=!result.available?'Pasta indisponível. Verifique a unidade de rede ou altere a pasta.':result.files.length+' planilha(s) encontrada(s).'+(result.unreadable?' '+result.unreadable+' arquivo(s) não puderam ser lidos.':'');
       drawArrecCards();
     }catch(error){if(request===loadArrecadacao.request)$('arrec-status').textContent=error.message||'Não foi possível consultar a pasta.';}
     finally{if(request===loadArrecadacao.request)loadArrecadacao.loading=false;}
@@ -312,7 +324,7 @@
     showBankPdfOutput(batch.output);void analyzeBankBatch();
   }
   function dailyStatus(state){
-    const labels={checking:'Verificando pasta…',starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade G:.',disabled:'Detecção desativada'};
+    const labels={checking:'Verificando pasta…',starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade de rede ou altere a pasta.',disabled:'Detecção desativada'};
     $('dailyBankStatus').textContent=state?.message||labels[state?.state]||'Aguardando verificação';
     if(typeof state?.enabled==='boolean')$('dailyBankEnabled').checked=state.enabled;
   }

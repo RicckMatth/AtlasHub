@@ -119,7 +119,7 @@ async function refreshLibrary(){
     const listing=await window.atlas.accountViewerLibrary();
     libraryFolder=listing.folder||'';library.replaceChildren();library.title=listing.folder;
     if(!listing.available||!listing.files.length){
-      const empty=document.createElement('option');empty.value='';empty.textContent=listing.available?'Nenhum PDF na pasta':'Pasta G: indisponível';library.append(empty);
+      const empty=document.createElement('option');empty.value='';empty.textContent=listing.available?'Nenhum PDF na pasta':'Pasta de extratos indisponível';library.append(empty);
     }
     for(const file of listing.files){
       const option=document.createElement('option');option.value=file.name;option.dataset.name=file.name;
