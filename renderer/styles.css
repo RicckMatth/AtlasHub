@@ -184,3 +184,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .sidebar-section[hidden]{display:none!important}
 
 #home-workspace-heading,#recentWorkspaces{display:none}
+
+.daily-bank-monitor{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 16px;margin:0 0 14px;border:1px solid #dbe7df;border-radius:12px;background:#f5faf6;color:#294a37}
+.daily-bank-monitor>div{display:grid;gap:3px;flex:1;min-width:180px}
+.daily-bank-monitor small{color:#536d5d;font-size:12px}
+.daily-bank-monitor label{display:flex;align-items:center;gap:6px;font-size:13px}
+.daily-bank-monitor input{accent-color:#246444}

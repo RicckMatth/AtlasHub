@@ -157,7 +157,7 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const selectedOutput=mode==='merge'?path.resolve(String(outputPath||'')):'';
   if(mode==='merge'&&(!outputPath||path.extname(selectedOutput).toLowerCase()!=='.pdf'))throw new Error('Escolha o nome e o local onde o PDF unificado será salvo.');
   if(mode==='merge'&&pdfPaths.some(file=>path.resolve(file).toLocaleLowerCase('en-US')===selectedOutput.toLocaleLowerCase('en-US')))throw new Error('O arquivo de saída não pode substituir um dos PDFs selecionados. Escolha outro nome ou local.');
-  const dateKeyRequested=needsWorkbook?dateKey(date):'';
+  const dateKeyRequested=(needsWorkbook||mode==='merge')?dateKey(date):'';
   if (needsWorkbook&&!dateKeyRequested) throw new Error('Informe uma data de referência válida.');
   let book=null,workbookStat=null;
   if(usesWorkbook){try{book=lib.readFile(workbookPath,mode==='merge'?{bookSheets:true}:{cellDates:true,cellFormula:true,cellStyles:true});}catch(error){throw new Error(`Não consegui abrir a pasta de trabalho escolhida: ${error.message}`)}workbookStat=fs.statSync(workbookPath)}
@@ -234,7 +234,8 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const orderedPdfPaths=mode==='merge'?sheets.flatMap(item=>item.sourcePaths):[];
   const targetPath=needsWorkbook?workbookPath:selectedOutput;
   const orderingIssues=(ordering?.issues||[]).map(issue=>!usesWorkbook?{...issue,problems:issue.problems.map(p=>p.replace('Conta não encontrada nas abas da planilha mãe.','Conta fora da ordem padrão. Selecione outra ordem por planilha para incluí-la.'))}:issue);
-  const session={id:sessionId,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
+  const sourceStats=mode==='merge'?pdfPaths.map(file=>{const stat=fs.statSync(file);return {file,size:stat.size,mtimeMs:stat.mtimeMs};}):[];
+  const session={id:sessionId,sourceStats,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
   sessions.set(sessionId,session);
   const mergeIssues=mode==='merge'?[...sheets.filter(s=>s.mergeProblems.length).map(s=>({accountKey:s.accountKey,agencyKey:s.agencyKey,files:s.files,problems:s.mergeProblems})),...session.orderingIssues]:[];
   return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
@@ -294,11 +295,15 @@ async function finalizeDailyBatch(sessionId) {
     for(const item of session.sheets){if(session.approved.get(item.id)==='confirm')accepted.push({accountKey:item.accountKey,files:item.files});else skipped.push(item.accountKey||item.files[0]);}
     const included=session.sheets.filter(item=>session.approved.get(item.id)==='confirm').flatMap(item=>item.sourcePaths);
     if(!included.length)throw new Error('Nenhum par foi confirmado. Confirme pelo menos um par antes de unificar.');
+    for(const snapshot of session.sourceStats){
+      let stat;try{stat=fs.statSync(snapshot.file)}catch{throw new Error('Um PDF de origem não está mais disponível. Analise o lote novamente.');}
+      if(stat.size!==snapshot.size||stat.mtimeMs!==snapshot.mtimeMs)throw new Error('Um PDF de origem mudou durante a análise. Analise o lote novamente.');
+    }
     const temporary=`${output}.partial`,backup=fs.existsSync(output)?`${output}.atlas-backup-${Date.now()}`:'';
     const previewPairs=[];
     try{const {PDFDocument}=require('pdf-lib'),merged=await PDFDocument.create();for(const item of session.sheets){if(session.approved.get(item.id)!=='confirm')continue;const pair={accountKey:item.accountKey,agencyKey:item.agencyKey,documents:[]};for(const source of item.sourcePaths){const sourceDoc=await PDFDocument.load(fs.readFileSync(source));const startPage=merged.getPageCount()+1;const copied=await merged.copyPages(sourceDoc,sourceDoc.getPageIndices());copied.forEach(page=>merged.addPage(page));pair.documents.push({name:path.basename(source),startPage,pageCount:copied.length});}previewPairs.push(pair);}fs.writeFileSync(temporary,Buffer.from(await merged.save()));if(backup)fs.renameSync(output,backup);try{fs.renameSync(temporary,output);if(backup)fs.rmSync(backup,{force:true})}catch(error){if(backup&&fs.existsSync(backup)&&!fs.existsSync(output))fs.renameSync(backup,output);throw error;}}
     catch(error){try{if(fs.existsSync(temporary))fs.unlinkSync(temporary)}catch{}throw new Error(`Não foi possível criar o PDF unificado: ${error.message}`);}
-    sessions.delete(sessionId);return {mode:session.mode,path:'',mergedPdf:output,orderingWorkbook:session.orderingWorkbook,accepted,skipped,previewPairs,date:session.date};
+    sessions.delete(sessionId);return {mode:session.mode,path:'',mergedPdf:output,orderingWorkbook:session.orderingWorkbook,accepted,skipped,previewPairs,date:session.date,sourcePaths:included};
   }
   const libBook=lib;let book;try{book=libBook.readFile(session.workbookPath,{cellDates:true,cellFormula:true,cellStyles:true})}catch(error){throw new Error(`Não consegui reabrir a pasta de trabalho original: ${error.message}`)}
   for(const item of session.sheets){
@@ -330,6 +335,16 @@ async function finalizeDailyBatch(sessionId) {
 }
 function cancelDailyBatch(sessionId){return sessions.delete(String(sessionId));}
 
+// Inspect loose incoming statements without reading the entire document.
+async function inspectDailySource(file){
+  const pages=await pdfText(file,4);
+  const kinds=pages.map(page=>readPdfAccount(page)).filter(item=>item.key&&item.kind!=='desconhecido');
+  const types=new Set(kinds.map(item=>item.kind));
+  if(types.size!==1||new Set(kinds.map(item=>item.key)).size!==1)return null;
+  const first=kinds[0];
+  const periodLine=pages.join('\n').split('\n').find(line=>/Per[ií]odo\s+do\s+extrato/i.test(line))||'';
+  return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date:dateFromText(periodLine)};
+}
 async function inspectPdfCandidate(file){
   const pdfjs=await pdfModule();
   const doc=await pdfjs.getDocument({data:new Uint8Array(await fs.promises.readFile(file)),isEvalSupported:false,disableFontFace:true,verbosity:0}).promise;
@@ -385,4 +400,4 @@ async function indexAccountPdf(file){
   });
   return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0]),balanceGuidance:findBalanceGuidance(pages,g.investment[0])}));
 }
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,normalizeAccount,findGrossGuidance,findBalanceGuidance};
+module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,inspectDailySource,normalizeAccount,findGrossGuidance,findBalanceGuidance};

@@ -5,6 +5,7 @@ const fs = require('fs'); const path = require('path'); const os = require('os')
 const {randomUUID}=require('crypto');
 protocol.registerSchemesAsPrivileged([{scheme:'atlas-pdf',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
 const mergePreviews=new Map();
+let mainWindow=null;
 function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
@@ -20,6 +21,7 @@ function registerPdfPreviewProtocol(){
 }
 const financeLibrary=require('./financeiro-library');
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile});
+const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);
@@ -96,7 +98,7 @@ function addItemToWorkspace(payload){const c=config(),workspace=c.workspaces.fin
 function saveNote(note){const c=config(),title=String(note?.title||'').trim(),text=String(note?.text||'').trim();if(!title||!text)throw new Error('Preencha o título e o texto da anotação.');const next={id:String(note?.id||`note-${Date.now()}`),title,text,priority:['baixa','normal','alta','urgente'].includes(note?.priority)?note.priority:'normal',notifyAt:note?.notifyAt?new Date(note.notifyAt).toISOString():null,notified:Boolean(note?.notified),updatedAt:new Date().toISOString()};const i=(c.notes||[]).findIndex(x=>x.id===next.id);c.notes=c.notes||[];if(i<0)c.notes.unshift(next);else c.notes[i]=next;saveConfig(c);return next}
 function deleteNote(id){const c=config();c.notes=(c.notes||[]).filter(n=>n.id!==String(id));saveConfig(c);return c.notes}
 function notifyDueNotes(){const c=config(),now=Date.now();let changed=false;for(const note of c.notes||[]){if(note.notifyAt&&!note.notified&&new Date(note.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(note.priority||'normal').toUpperCase()} · ${note.title}`,body:note.text.slice(0,240)}).show();note.notified=true;changed=true}}for(const flow of c.automations||[]){for(const node of flow.nodes||[]){const cfg=node.config||{};if(node.type==='notification'&&cfg.notifyAt&&!cfg.notified&&new Date(cfg.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(cfg.priority||'normal').toUpperCase()} · ${cfg.title||flow.name}`,body:String(cfg.text||flow.description||'').slice(0,240)}).show();cfg.notified=true;changed=true}}}if(changed)saveConfig(c)}
-function createWindow(){const win=new BrowserWindow({width:1360,height:860,minWidth:1040,minHeight:680,show:false,backgroundColor:'#f4f7fb',icon:path.join(__dirname,'assets','atlas-hub.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});win.once('ready-to-show',()=>win.show());win.loadFile(path.join(__dirname,'renderer','index.html'))}
+function createWindow(){const win=new BrowserWindow({width:1360,height:860,minWidth:1040,minHeight:680,show:false,backgroundColor:'#f4f7fb',icon:path.join(__dirname,'assets','atlas-hub.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});win.once('ready-to-show',()=>win.show());win.loadFile(path.join(__dirname,'renderer','index.html'));return win}
 ipcMain.handle('config',()=>config());
 ipcMain.handle('roots',async(_,refresh)=>{await discoverNetworkShares(Boolean(refresh));return accessibleRoots()});
 ipcMain.handle('managed-copy-root',()=>managedCopyRoot());
@@ -149,15 +151,15 @@ function rememberUnifiedPdf(result){
   }catch(error){return {...result,rememberWarning:'O PDF foi criado, mas o Atlas não conseguiu memorizar o caminho.'};}
   return result;
 }
-ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=rememberUnifiedPdf(await bankAutomation.runDailyMergeBatch(sessionId));const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
+ipcMain.handle('run-daily-bank-merge',async(_,sessionId)=>{const result=dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.runDailyMergeBatch(sessionId)));const previewId=randomUUID();mergePreviews.set(previewId,result.mergedPdf);while(mergePreviews.size>4)mergePreviews.delete(mergePreviews.keys().next().value);return {...result,previewId}});
 ipcMain.handle('read-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou. Abra o PDF pelo botão de resultado.');return new Uint8Array(await fs.promises.readFile(file))});
 ipcMain.handle('open-merge-preview',async(_,id)=>{const file=mergePreviews.get(String(id));if(!file)throw new Error('A prévia expirou.');const error=await shell.openPath(file);if(error)throw new Error(error);return true});
 ipcMain.handle('release-merge-preview',(_,id)=>mergePreviews.delete(String(id)));
-ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=rememberUnifiedPdf(await bankAutomation.finalizeDailyBatch(sessionId));if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
+ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=dailyBank.registerResult(rememberUnifiedPdf(await bankAutomation.finalizeDailyBatch(sessionId)));if(result.mergedPdf){const openError=await shell.openPath(result.mergedPdf);return {...result,openError:openError||''}}return result});
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});
-app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');createWindow();accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>dailyBank.start());accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
 
-app.on('before-quit',()=>accountAutomation.stop());
+app.on('before-quit',()=>{dailyBank.stop();accountAutomation.stop()});

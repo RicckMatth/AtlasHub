@@ -1,7 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const model = { folders: [], workspaces: [], automations: [], history: [], favorites: [], notes: [], itemMeta: {}, selectedPaths: new Set(), pendingWorkspaceItems: [], pendingWorkspaceTargetId: null, contextPath: null, flowPreview: null, profile: null, currentFolder: null, entries: [], flow: null, dragged: -1, bankPaths: [], bankWorkbook: '', bankOutputPath: '', bankSession: null, bankIndex: 0, bankOutput: null, bankDecisions: {}, bankMode: 'merge' };
-  let stopMergePreview=()=>{};
+  let stopMergePreview=()=>{},queuedDailyBatch=null,dailySourceDate='';
   const pageTitles = {home:'Visão geral',explorer:'Explorador',workspaces:'Áreas de trabalho',automations:'Automações',financeiro:'Financeiro',pdfs:'PDF’s',notes:'Notas'};
   const nodeTypes = {
     'source-folder': {title:'Buscar arquivos',kind:'Origem',icon:'▤',className:'node-source'},
@@ -125,7 +125,7 @@
     }catch(error){reply({error:error.message||'Não foi possível concluir a operação.'});}
   });
   function showModal(id) { $(id).hidden=false; }
-  function hideModal(id) { $(id).hidden=true; }
+  function hideModal(id) { $(id).hidden=true;if(id==='bankModal'&&queuedDailyBatch){const batch=queuedDailyBatch;queuedDailyBatch=null;setTimeout(()=>startDailyBank(batch),0);} }
   function renderIdentity() { const name=model.profile?.displayName||'Usuário';const initials=name.slice(0,2).toUpperCase();const hour=new Date().getHours();$('greetingSalute').textContent=hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
   function renderRoots() { const roots=model.folders; $('folderList').innerHTML=roots.length?roots.map(f=>`<button class="root-chip" title="${escape(f)}" data-root="${escape(f)}"><span>▤</span>${escape(rootLabel(f))}</button>`).join(''):'Nenhuma unidade acessível';$('connectedCount').textContent=roots.length;$('rootSelect').innerHTML=roots.map(f=>`<option value="${escape(f)}">${escape(rootLabel(f))}</option>`).join('');if(!roots.length)$('rootSelect').innerHTML='<option value="">Nenhuma unidade encontrada</option>';document.querySelectorAll('[data-root]').forEach(b=>b.onclick=()=>{model.currentFolder=b.dataset.root;showPage('explorer')}); }
   function renderHome() { $('workspaceCount').textContent=model.workspaces.length;$('automationCount').textContent=model.automations.length;const list=model.workspaces.slice(-3).reverse();$('recentWorkspaces').innerHTML=list.length?list.map(w=>workspaceCard(w,true)).join(''):'<div class="home-empty">Crie uma área de trabalho para ter seus locais de uso diário à mão.</div>';document.querySelectorAll('[data-open-workspace]').forEach(b=>b.onclick=()=>openWorkspace(b.dataset.openWorkspace)); }
@@ -196,7 +196,7 @@
   async function saveFlow(){sortFlowNodes();model.flow.name=$('flowName').value.trim();model.flow.description=$('flowDescription').value.trim();const issue=flowValidation();if(issue){toast(issue,true);return false}try{const saved=await window.atlas.saveAutomation(model.flow);model.flow=saved;model.automations=model.automations.filter(x=>x.id!==saved.id);model.automations.push(saved);renderAutomations();renderHome();toast('Automação salva neste perfil.');$('flowStatus').textContent='Configuração salva. Você pode executá-la quando quiser.';return true}catch(e){toast(e.message||'Não foi possível salvar a automação.',true);return false}}
   async function runFlow(){sortFlowNodes();model.flow.name=$('flowName').value.trim();model.flow.description=$('flowDescription').value.trim();const issue=flowValidation();if(issue){toast(issue,true);return}const mode=flowMode();if(mode==='notification'){if(!confirm('Agendar o aviso “'+flowNode('notification').config.title+'” para '+new Date(flowNode('notification').config.notifyAt).toLocaleString('pt-BR')+'?'))return;if(!await saveFlow())return;hideModal('flowModal');toast('Aviso agendado. O Atlas o exibirá enquanto estiver aberto.');return}const out=flowNode('write-workbook')||flowNode('write-report')||flowNode('copy-files');if(!confirm('Executar “'+model.flow.name+'”? O Atlas criará o resultado em '+(out.config.folder||out.config.destination)+'. Os arquivos de origem serão preservados.'))return;const btn=$('runFlow');btn.disabled=true;btn.textContent='Executando…';try{const result=await window.atlas.runVisualAutomation(model.flow);if(result.history)model.history=[result.history,...model.history].slice(0,100);const saved=await window.atlas.saveAutomation(model.flow);model.flow=saved;model.automations=model.automations.filter(x=>x.id!==saved.id);model.automations.push(saved);renderAutomations();renderHome();hideModal('flowModal');toast('Automação concluída: '+result.items+' item(ns). '+result.log.join(' · '))}catch(e){toast(e.message||'Falha ao executar a automação.',true)}finally{btn.disabled=false;btn.textContent='▶ Executar automação'}}
   function bankOpen(mode){
-    stopMergePreview();$('bankComparison').hidden=true;
+    stopMergePreview();dailySourceDate='';$('bankComparison').hidden=true;
     model.bankMode=mode;model.bankPaths=[];model.bankWorkbook='';model.bankOutputPath='';
     model.bankSession=null;model.bankIndex=0;model.bankOutput=null;model.bankDecisions={};
     const now=new Date();$('bankDate').value=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
@@ -224,6 +224,19 @@
     updateBankExecuteButton();showModal('bankModal');
   }
 
+  function startDailyBank(batch){
+    if(!$('bankModal').hidden){queuedDailyBatch=batch;toast('Há uma unificação diária aguardando o fechamento da rotina atual.');return;}
+    bankOpen('merge');model.bankPaths=batch.files;model.bankOutputPath=batch.output;
+    dailySourceDate=batch.date;$('bankDate').value=batch.date;$('bankPdfSummary').textContent=batch.files.length+' PDF(s) identificados';
+    showBankPdfOutput(batch.output);void analyzeBankBatch();
+  }
+  function dailyStatus(state){
+    const labels={starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade G:.',disabled:'Detecção desativada'};
+    $('dailyBankStatus').textContent=labels[state?.state]||'Aguardando verificação';
+    if(typeof state?.enabled==='boolean')$('dailyBankEnabled').checked=state.enabled;
+  }
+  window.atlas.onDailyBankStart(startDailyBank);
+  window.atlas.onDailyBankStatus(dailyStatus);
   function bankDateLabel(value){if(!value)return '';const [y,m,d]=String(value).split('-');return `${d}/${m}/${y}`}
   function bankAmount(value){return value===null||value===undefined?'Não identificado':Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
   function bankShowReview(){
@@ -261,7 +274,16 @@
     let active=true,opened=false,bytes=null,timer;
     const openResult=async()=>{try{await window.atlas.openMergePreview(result.previewId)}catch(e){toast(e.message||'Não foi possível abrir o PDF.',true)}};
     open.onclick=openResult;
-    const openOnce=()=>{if(!active||opened)return;opened=true;openResult()};
+    const openOnce=()=>{
+      if(!active||opened)return;opened=true;void openResult();
+    };
+    const offerArchive=()=>{if(result.archiveToken)void window.atlas.archiveDailyBank(result.archiveToken).then(report=>{
+        if(report.cancelled)return;
+        const failed=report.failed||[];
+        toast(`${report.moved} PDF(s) movidos para ${report.destination}.`+(failed.length?` ${failed.length} não movido(s): ${failed.map(x=>x.name+' · '+x.error).join('; ')}`:''),Boolean(failed.length));
+      }).catch(error=>toast('PDF salvo. Arquivamento: '+error.message,true));
+      else if(result.archiveWarning)toast(result.archiveWarning,true);
+    };
     const failed=()=>{if(!active)return;clearTimeout(timer);status.textContent='PDF gerado. A prévia não pôde ser carregada. Use o botão para abrir o arquivo novamente.';openOnce()};
     const receive=event=>{
       if(!active||event.source!==frame.contentWindow)return;
@@ -271,6 +293,7 @@
     };
     window.addEventListener('message',receive);
     stopMergePreview=()=>{active=false;clearTimeout(timer);window.removeEventListener('message',receive);frame.src='about:blank';window.atlas.releaseMergePreview(result.previewId);stopMergePreview=()=>{}};
+    offerArchive();
     try{
       const data=await window.atlas.readMergePreview(result.previewId);if(!active)return;
       bytes=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);
@@ -293,7 +316,7 @@
     button.disabled=true;$('closeBankModal').disabled=true;
     button.textContent=merge?'Identificando contas…':'Lendo extratos…';
     try{
-      model.bankSession=await window.atlas.analyzeDailyBankBatch({mode:model.bankMode,pdfPaths:model.bankPaths,workbookPath:model.bankWorkbook,date:$('bankDate').value,outputPath:model.bankOutputPath});
+      model.bankSession=await window.atlas.analyzeDailyBankBatch({mode:model.bankMode,pdfPaths:model.bankPaths,workbookPath:model.bankWorkbook,date:merge?dailySourceDate:$('bankDate').value,outputPath:model.bankOutputPath});
       model.bankIndex=0;
       if(merge){
         if(model.bankSession.mergeIssues.length){showMergeIssues(model.bankSession.mergeIssues);return}
@@ -310,10 +333,13 @@
     document.querySelectorAll('[data-close-modal]').forEach(b=>b.onclick=()=>hideModal(b.dataset.closeModal));document.querySelectorAll('.modal-backdrop').forEach(m=>m.onclick=e=>{if(e.target===m&&m.id!=='bankModal')hideModal(m.id)});
     $('configureAutomaticFilter').onclick=async()=>{try{await window.atlas.configureAutomaticFilter()}catch(e){toast(e.message,true)}};$('openBankMergeAutomation').onclick=()=>bankOpen('merge');$('openBankBasicAutomation').onclick=()=>bankOpen('basic');$('openBankAdvancedAutomation').onclick=()=>bankOpen('advanced');$('closeBankModal').onclick=async()=>{stopMergePreview();if(model.bankSession)await window.atlas.cancelDailyBankBatch(model.bankSession.sessionId);hideModal('bankModal')};$('pickBankPdfs').onclick=async()=>{try{const files=await window.atlas.pickBankPdfs();if(!files.length)return;model.bankPaths=files;$('bankPdfSummary').textContent=`${model.bankPaths.length} arquivo(s) selecionado(s)`;if(model.bankMode==='merge'){showBankPdfOutput('');await chooseBankPdfOutput()}else updateBankExecuteButton()}catch(e){toast(e.message||'Não foi possível selecionar os PDFs.',true)}};$('useCustomBankOrder').onchange=()=>{const custom=$('useCustomBankOrder').checked;$('pickBankWorkbook').hidden=!custom;if(!custom){model.bankWorkbook='';$('bankWorkbookSummary').textContent='Nenhuma pasta de trabalho selecionada'}updateBankExecuteButton()};$('pickBankPdfOutput').onclick=chooseBankPdfOutput;$('pickBankWorkbook').onclick=async()=>{try{const picked=await window.atlas.pickBankWorkbook();if(!picked)return;model.bankWorkbook=picked;$('bankWorkbookSummary').textContent=model.bankWorkbook.split(/[\\/]/).pop()||'Nenhuma pasta de trabalho selecionada';updateBankExecuteButton()}catch(e){toast(e.message,true)}};$('analyzeBankBatch').onclick=analyzeBankBatch;
 
+    $('checkDailyBank').onclick=async()=>{const b=$('checkDailyBank');b.disabled=true;try{dailyStatus(await window.atlas.checkDailyBank());}catch(e){toast(e.message,true);}finally{b.disabled=false;}};
+    $('dailyBankEnabled').onchange=async e=>{try{dailyStatus(await window.atlas.setDailyBankEnabled(e.target.checked));}catch(error){toast(error.message,true);e.target.checked=!e.target.checked;}};
     $('excelDiagnostics').onclick=async()=>{try{await window.atlas.excelDiagnostics()}catch(e){toast(e.message,true)}};
     $('newAutomation').onclick=()=>createTemplate('custom');$('scheduleNotice').onclick=()=>createTemplate('notification');$('newNote').onclick=()=>openNoteForm();document.querySelector('[data-create-note]').onclick=()=>openNoteForm();$('noteForm').onsubmit=saveNoteForm;document.querySelectorAll('[data-context-action]').forEach(b=>b.onclick=()=>contextAction(b.dataset.contextAction));$('closeContext').onclick=closeContext;$('contextBackdrop').onclick=e=>{if(e.target.id==='contextBackdrop')closeContext()};document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>createTemplate(b.dataset.template));$('automationGuide').onclick=()=>toast('Escolha um modelo ou crie uma automação. No editor, defina origem, arquivos de entrada, tratamentos e destino; o resumo à direita acompanha a configuração.');$('flowEditor').addEventListener('change',syncFlowEditor);$('flowEditor').addEventListener('click',e=>{const mode=e.target.closest('[data-flow-mode]');if(mode)setFlowMode(mode.dataset.flowMode)});$('flowEditor').addEventListener('input',syncFlowLive);$('flowName').oninput=()=>{$('flowSummary').innerHTML=flowSummaryMarkup()};$('previewFlow').onclick=previewFlow;$('saveFlow').onclick=saveFlow;$('runFlow').onclick=runFlow;
     document.querySelector('[data-open-assistant]').onclick=()=>{$('legacyAssistant').hidden=false;$('assistantClose').focus()};$('assistantClose').onclick=()=>$('legacyAssistant').hidden=true;
   }
   async function init() { bindEvents();try{const [c,p,roots,cloneRoot]=await Promise.all([window.atlas.getConfig(),window.atlas.getUserProfile(),window.atlas.getRoots(),window.atlas.getManagedCopyRoot()]);model.folders=[...new Set([...(roots||[]),...(c.folders||[])])];model.cloneRoot=cloneRoot;model.workspaces=c.workspaces||[];model.automations=c.automations||[];model.history=c.history||[];model.favorites=c.favorites||[];model.notes=c.notes||[];model.itemMeta=c.itemMeta||{};model.profile=p;model.currentFolder=p.home;state.folders=(c.folders||[]).length?c.folders:[p.home];state.learned=c.learned||{};renderIdentity();setInterval(renderIdentity,60000);renderRoots();renderHome();renderAutomations();renderNotes();}catch(e){toast(e.message||'Não foi possível iniciar o Atlas Hub.',true)} }
+  window.atlas.dailyBankStatus().then(dailyStatus).catch(()=>{});
   init();
 })();
