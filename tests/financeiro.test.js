@@ -1,6 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const XLSX=require('xlsx');
+const {workbookAccountKeys}=require('../workbook-detection');
 const {DEFAULT_ACCOUNT_SHEETS}=require('../account-order');
 const {monthlyName,accountSequence,listFinanceiro,resolveFinanceiro,previewFinanceiro}=require('../financeiro-library');
 test('aceita apenas nomes mensais coerentes com o ano e o mês',()=>{
@@ -8,10 +9,11 @@ test('aceita apenas nomes mensais coerentes com o ano e o mês',()=>{
   assert.deepEqual(monthlyName('03-MARÇO 2026.xlsm'),{month:3,year:2026});
   for(const name of ['12 - JANEIRO 2026.xlsx','excelmodel.xlsx','12 - DEZEMBRO 2025.xlsx','12 - DEZEMBRO 2026.pdf'])assert.equal(monthlyName(name),null);
 });
-test('exige a sequência das contas e permite abas auxiliares',()=>{
+test('reconhece múltiplas contas em qualquer ordem e permite abas adicionais',()=>{
   assert.equal(accountSequence(['Arrecadação',...DEFAULT_ACCOUNT_SHEETS]),true);
-  assert.equal(accountSequence([...DEFAULT_ACCOUNT_SHEETS].reverse()),false);
-  assert.equal(accountSequence(DEFAULT_ACCOUNT_SHEETS.slice(1)),false);
+  assert.equal(accountSequence([...DEFAULT_ACCOUNT_SHEETS].reverse()),true);
+  assert.equal(accountSequence(DEFAULT_ACCOUNT_SHEETS.slice(1)),true);
+  assert.equal(accountSequence(['Arrecadação','Conta 5.262-0 BB']),false);
 });
 test('lista, valida e pré-visualiza somente planilhas mensais do modelo',async()=>{
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-finance-'));
@@ -21,6 +23,7 @@ test('lista, valida e pré-visualiza somente planilhas mensais do modelo',async(
     const file='12 - DEZEMBRO 2026.xlsx';XLSX.writeFile(book,path.join(folder,file));
     fs.copyFileSync(path.join(folder,file),path.join(folder,'excelmodel.xlsx'));
     fs.writeFileSync(path.join(folder,'11 - NOVEMBRO 2026.xlsx'),'invalid');
+    assert.equal((await workbookAccountKeys(path.join(folder,file))).length,17);
     const listing=await listFinanceiro(folder);assert.deepEqual(listing.files.map(x=>x.name),[file]);
     assert.equal(await resolveFinanceiro(file,folder),path.join(folder,file));
     await assert.rejects(resolveFinanceiro('../'+file,folder));

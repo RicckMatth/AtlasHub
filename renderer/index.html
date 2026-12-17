@@ -18,14 +18,14 @@
       <div class="nav-label">TRABALHO</div>
       <nav class="main-nav" aria-label="Navegação principal">
         <button class="nav-item active" data-page="home"><span class="nav-icon">⌂</span><span>Visão geral</span></button>
-        <button class="nav-item" data-page="explorer"><span class="nav-icon">▤</span><span>Explorador</span></button>
-        <button class="nav-item" data-page="workspaces"><span class="nav-icon">▦</span><span>Áreas de trabalho</span></button>
+        <button class="nav-item" data-page="explorer" disabled title="Temporariamente indisponível"><span class="nav-icon">▤</span><span>Explorador</span></button>
+        <button class="nav-item" data-page="workspaces" disabled title="Temporariamente indisponível"><span class="nav-icon">▦</span><span>Áreas de trabalho</span></button>
         <button class="nav-item" data-page="automations"><span class="nav-icon">⌘</span><span>Automações</span></button>
         <button class="nav-item" data-page="financeiro"><span class="nav-icon">▦</span><span>Financeiro</span></button>
         <button class="nav-item" data-page="pdfs"><span class="nav-icon">▧</span><span>PDF’s</span></button>
         <button class="nav-item" data-page="notes"><span class="nav-icon">▧</span><span>Notas</span></button>
       </nav>
-      <div class="sidebar-section">
+      <div class="sidebar-section" hidden>
         <div class="nav-label">LOCAIS DETECTADOS</div>
         <div id="folderList" class="root-list">Nenhuma unidade acessível</div>
         <button class="add-folder" id="addFolder"><span>↻</span> Atualizar locais</button>
@@ -46,15 +46,15 @@
         <section class="page active" id="page-home">
           <div class="page-heading home-heading">
             <div><span class="eyebrow">CENTRO DE TRABALHO</span><h1 id="greetingSalute">Bom dia</h1><p>Arquivos, projetos e rotinas do seu trabalho em um só lugar.</p></div>
-            <button class="button button-primary" data-go="explorer">Abrir explorador <span>→</span></button>
+            <button class="button button-primary" data-go="pdfs">Abrir PDFs <span>→</span></button>
           </div>
           <div class="welcome-card">
-            <div class="welcome-copy"><span class="welcome-kicker"><span class="sparkle">✳</span> SEU ESPAÇO DE TRABALHO</span><h2>Comece pelo que<br>precisa resolver.</h2><p>Abra uma área de trabalho ou crie uma automação para reduzir tarefas repetitivas.</p><div class="welcome-actions"><button class="button button-light" data-go="workspaces">Ver áreas de trabalho <span>→</span></button><button class="text-button" data-go="automations">Criar automação</button></div></div>
+            <div class="welcome-copy"><span class="welcome-kicker"><span class="sparkle">✳</span> SEU ESPAÇO DE TRABALHO</span><h2>Comece pelo que<br>precisa resolver.</h2><p>Abra uma área de trabalho ou crie uma automação para reduzir tarefas repetitivas.</p><div class="welcome-actions"><button class="button button-light" data-go="financeiro">Ver financeiro <span>→</span></button><button class="text-button" data-go="automations">Criar automação</button></div></div>
             <div class="welcome-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-core"><img src="assets/atlas-mark.svg" alt=""></div><div class="art-chip chip-file">▤ <span>Arquivos</span></div><div class="art-chip chip-flow">⌘ <span>Fluxos</span></div><div class="art-chip chip-work">▦ <span>Trabalho</span></div></div>
           </div>
           <div class="section-heading"><div><h2>Seu espaço hoje</h2><p>Acesso rápido às suas rotinas e locais encontrados no computador.</p></div></div>
           <div class="metric-grid"><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-blue">▦</span><span class="metric-caption">ORGANIZAÇÃO</span></div><strong id="workspaceCount">0</strong><span>áreas de trabalho</span></article><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-green">⌘</span><span class="metric-caption">ROTINAS</span></div><strong id="automationCount">0</strong><span>automações salvas</span></article><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-orange">▤</span><span class="metric-caption">ACESSO LOCAL</span></div><strong id="connectedCount">0</strong><span>locais acessíveis</span></article></div>
-          <div class="section-heading section-heading-spaced"><div><h2>Continuar trabalhando</h2><p>Retome uma área ou navegue pelos locais disponíveis.</p></div></div>
+          <div class="section-heading section-heading-spaced" id="home-workspace-heading"><div><h2>Continuar trabalhando</h2><p>Retome uma área ou navegue pelos locais disponíveis.</p></div></div>
           <div id="recentWorkspaces" class="workspace-grid compact-grid"></div>
           <div class="assistant-launch"><div><span class="assistant-symbol">✧</span><div><b>Quer localizar algo por uma frase?</b><small>Use o assistente para encontrar arquivos e iniciar rotinas guiadas.</small></div></div><button class="button button-secondary" data-open-assistant>Conversar com o Atlas</button></div>
           <div id="legacyAssistant" class="legacy-assistant" hidden>
@@ -102,7 +102,7 @@
           </section>
         </section>
         <section class="page" id="page-pdfs">
-          <div class="page-heading"><div><span class="eyebrow">BIBLIOTECA DE EXTRATOS</span><h1>PDF’s</h1><p>Consulte os extratos unificados e abra um PDF vinculado à planilha do Excel.</p></div></div>
+          <div class="page-heading"><div><span class="eyebrow">BIBLIOTECA DE EXTRATOS</span><h1>PDF’s</h1><p>Consulte os extratos e acompanhe o Excel quando estiver aberto.</p></div><button class="button button-primary" id="pdf-unify">⇄ Unificar PDFs</button></div>
           <iframe id="pdf-library-frame" title="Biblioteca de PDFs" class="pdf-library-frame"></iframe>
         </section>
         <section class="page" id="page-notes">
@@ -115,10 +115,6 @@
     </main>
   </div>
 
-  <dialog id="pdf-workbook-dialog" class="pdf-workbook-dialog">
-    <form method="dialog"><span class="eyebrow">VINCULAR CONSULTA</span><h2>Qual planilha usar?</h2><p>Há mais de uma pasta de trabalho aberta no Excel. Escolha a que deve acompanhar este PDF.</p>
-    <div id="pdf-workbook-options"></div><div class="modal-actions"><button class="button button-secondary" value="cancel">Cancelar</button><button class="button button-primary" id="confirm-pdf-workbook" value="open">Vincular PDF</button></div></form>
-  </dialog>
   <div class="modal-backdrop" id="workspaceModal" hidden><form class="modal-card" id="workspaceForm"><div class="modal-header"><div><span class="eyebrow">ORGANIZAÇÃO</span><h2 id="workspaceModalHeading">Nova área de trabalho</h2></div><button type="button" class="icon-button" data-close-modal="workspaceModal">×</button></div><label class="field-label">Nome da área<input id="workspaceName" required maxlength="60" placeholder="Ex.: Receitas mensais"></label><label class="field-label">Descrição<input id="workspaceDescription" maxlength="140" placeholder="Explique rapidamente para que serve"></label><div class="workspace-form-grid"><label class="field-label">Categoria<input id="workspaceCategory" maxlength="40" placeholder="Ex.: Receitas"></label><label class="field-label">Prioridade<select id="workspacePriority"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option><option value="baixa">Baixa</option></select></label><label class="field-label">Ordem<input id="workspaceOrder" type="number" min="0" step="1" value="0"></label></div><div class="field-label">Itens desta área<div id="workspaceFolderChoices" class="folder-choices"></div></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal="workspaceModal">Cancelar</button><button class="button button-primary" type="submit">Salvar área</button></div></form></div>
 
   <div class="modal-backdrop flow-backdrop" id="flowModal" hidden><section class="flow-dialog flow-dialog-guided" aria-labelledby="flowTitle"><header class="flow-header guided-flow-header"><div class="guided-flow-title"><span class="eyebrow">AUTOMAÇÃO LOCAL</span><h2 id="flowTitle">Nova automação</h2><p>Configure uma rotina reutilizável para seus arquivos.</p></div><div class="guided-flow-header-controls"><label>Nome da automação<input id="flowName" maxlength="70" placeholder="Ex.: Consolidar receitas por exercício"></label><label>Descrição<input id="flowDescription" maxlength="120" placeholder="O que essa rotina deve fazer?"></label><button class="icon-button" data-close-modal="flowModal" aria-label="Fechar automação">×</button></div></header><div class="guided-flow-layout"><main class="builder-main"><div id="flowEditor" class="builder-editor"></div></main><aside class="builder-summary" id="flowSummary"></aside></div><footer class="flow-footer guided-flow-footer"><span id="flowStatus">O processamento e os arquivos de saída ficam neste computador.</span><div><button class="button button-secondary" id="previewFlow">⌕ Analisar entrada</button><button class="button button-secondary" id="saveFlow">Salvar automação</button><button class="button button-primary" id="runFlow">▶ Executar automação</button></div></footer></section></div>

@@ -2,7 +2,7 @@ const fs=require('fs'),path=require('path');
 const {spawn}=require('child_process');
 const bank=require('./bank-automation');
 const {DEFAULT_PDF_FOLDER,listPdfLibrary,resolveLibraryPdf}=require('./pdf-library');
-const {containsAccountName,hasAccountSheets}=require('./workbook-detection');
+const {containsAccountName,hasAccountSheets,workbookAccountKeys}=require('./workbook-detection');
 
 module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile}){
   const filterDialogs=require('./filter-dialog')({ipcMain,dialog,BrowserWindow});
@@ -10,8 +10,9 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   const previousByWorkbook=new Map();
   const guidance=require('./excel-guidance').createGuidance({writeClipboard:text=>{if(!clipboard)throw new Error('Clipboard indisponível');clipboard.writeText(text);}});
   let lastInteraction=null;
-  const samePath=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
+  const samePath=(a,b)=>Boolean(a&&b)&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
   function rememberViewer(settings){
+    if(!settings.workbook)return;
     previousByWorkbook.set(normalized(settings.workbook),settings.pdf);
     try{const c=config();c.lastCrossAnalysis={workbook:settings.workbook,pdf:settings.pdf};saveConfig(c);}catch{}
   }
@@ -21,15 +22,16 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     entry.switching=true;
     try{
       const pairs=await bank.indexAccountPdf(pdf);
-      if(!pairs.length)throw new Error('Não encontrei pares completos de conta corrente e aplicação nesse PDF. O PDF anterior foi mantido.');
+      if(!pairs.length&&(!entry.standaloneAllowed||entry.settings.workbook))throw new Error('Não encontrei pares completos de conta corrente e aplicação nesse PDF. O PDF anterior foi mantido.');
       const bytes=new Uint8Array(await fs.promises.readFile(pdf));
       if(entry.win.isDestroyed())return null;
       guidance.reset(entry);entry.settings={...entry.settings,pdf};entry.pairs=pairs;
-      entry.state={status:'waiting',index:-1};
+      entry.state=entry.settings.workbook?{status:'waiting',index:-1}:{status:pairs.length?'standalone':'generic',index:0};
       if(lastExcelState)updateViewer(entry,lastExcelState);
+      if(!entry.settings.workbook&&pairs.length)void refreshStandaloneBindings();
       if(lastInteraction)guidance.update(entry,lastInteraction);
       rememberViewer(entry.settings);
-      return {pairs,bytes,workbook:path.basename(entry.settings.workbook),pdf,state:entry.state,guide:entry.currentGuide||null};
+      return {pairs,bytes,generic:!pairs.length,workbook:entry.settings.workbook?path.basename(entry.settings.workbook):'',pdf,state:entry.state,guide:entry.currentGuide||null};
     }finally{entry.switching=false;}
   }
   function accountFromSheet(name){const match=String(name||'').match(/\d[\d.]*\s*[-–]\s*[0-9X]/i);return match?bank.normalizeAccount(match[0]):'';}
@@ -45,19 +47,20 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   async function openViewer(id,settings,openWorkbook=true,displayName='Consulta automática',selected=false){
     if(!settings)throw new Error('Configure a consulta de contas.');
     const accessible=file=>{try{return selected?fs.statSync(file).isFile():isAuthorizedFile(file);}catch{return false;}};
-    if(!accessible(settings.workbook)||!accessible(settings.pdf))throw new Error('A planilha ou o PDF não está acessível.');
+    if((settings.workbook&&!accessible(settings.workbook))||!accessible(settings.pdf))throw new Error('A planilha ou o PDF não está acessível.');
     for(const entry of viewers.values())if(entry.id===id){
       if(samePath(entry.settings.pdf,settings.pdf)){entry.win.show();return true;}
     }
-    const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length)throw new Error('Não encontrei pares completos de conta corrente e aplicação no PDF.');
+    const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length&&(settings.workbook||!String(id).startsWith('library:')))throw new Error('Não encontrei pares completos de conta corrente e aplicação no PDF.');
     for(const entry of viewers.values())if(entry.id===id&&!entry.win.isDestroyed())entry.win.close();
     const win=new BrowserWindow({width:1250,height:820,minWidth:760,minHeight:500,show:false,title:`Consulta de contas · ${displayName}`,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
-    const entry={id,win,pairs,settings,watcher:null,autoCopy:true,seenOpen:openBooks?.has(normalized(settings.workbook))||false,state:{status:'waiting',index:-1}};viewers.set(win.webContents.id,entry);
+    const entry={id,win,pairs,settings,watcher:null,autoCopy:true,standaloneAllowed:!settings.workbook||String(id).startsWith('library:'),seenOpen:settings.workbook?Boolean(openBooks?.has(normalized(settings.workbook))):false,state:{status:settings.workbook?'waiting':pairs.length?'standalone':'generic',index:settings.workbook?-1:0}};viewers.set(win.webContents.id,entry);
     const senderId=win.webContents.id;
     rememberViewer(settings);
-    if(lastExcelState)updateViewer(entry,lastExcelState);
+    if(lastExcelState&&settings.workbook)updateViewer(entry,lastExcelState);
+    if(!settings.workbook&&pairs.length)void refreshStandaloneBindings();
     win.once('ready-to-show',()=>win.show());win.on('closed',()=>{guidance.reset(entry);viewers.delete(senderId);entry.watcher?.kill();});
-    const openError=openWorkbook?await shell.openPath(settings.workbook):'';
+    const openError=openWorkbook&&settings.workbook?await shell.openPath(settings.workbook):'';
     if(openError)win.webContents.once('did-finish-load',()=>win.webContents.send('account-viewer-state',{status:'open-error',index:-1}));
     win.loadFile(path.join(__dirname,'renderer','account-viewer.html'));return true;
   }
@@ -70,7 +73,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   async function viewerPayload(entry){
     return {
       pairs:entry.pairs,bytes:new Uint8Array(await fs.promises.readFile(entry.settings.pdf)),
-      workbook:path.basename(entry.settings.workbook),pdf:entry.settings.pdf,state:entry.state,guide:entry.currentGuide||null
+      workbook:entry.settings.workbook?path.basename(entry.settings.workbook):'',generic:!entry.pairs.length,pdf:entry.settings.pdf,state:entry.state,guide:entry.currentGuide||null
     };
   }
   ipcMain.handle('account-viewer-init',async event=>{
@@ -99,13 +102,15 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     return [...bookNames.values()].map(file=>({path:file,name:path.basename(file)}))
       .sort((a,b)=>Number(Boolean(lastExcelState?.workbook&&samePath(b.path,lastExcelState.workbook)))-Number(Boolean(lastExcelState?.workbook&&samePath(a.path,lastExcelState.workbook)))||a.name.localeCompare(b.name,'pt-BR'));
   }
-  ipcMain.handle('pdf-library-workbooks',()=>libraryWorkbooks());
+  ipcMain.handle('pdf-library-workbooks',()=>eligibleBooks());
   ipcMain.handle('pdf-library-open',async(_,name,workbook)=>{
+    const pdf=await resolveLibraryPdf(name);
+    if(!workbook)return openViewer('library:'+normalized(pdf),{workbook:'',pdf},false,path.basename(pdf),true);
     const book=libraryWorkbooks().find(item=>item.path===workbook);
     if(!book)throw new Error('A planilha selecionada não está aberta no Excel. Atualize a seleção.');
-    const pdf=await resolveLibraryPdf(name);
     const existing=[...viewers.values()].find(entry=>samePath(entry.settings.workbook,book.path)&&!entry.win.isDestroyed());
-    return openViewer(existing?.id||('auto:'+normalized(book.path)),{workbook:book.path,pdf},false,book.name,true);
+    if(existing)existing.standaloneAllowed=true;
+    return openViewer(existing?.id||('library:'+normalized(pdf)),{workbook:book.path,pdf},false,book.name,true);
   });
   ipcMain.handle('account-viewer-auto-copy',async(event,enabled)=>{
     const entry=viewers.get(event.sender.id);if(!entry)return false;
@@ -118,22 +123,75 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   const offered=new Set();
   let diagnostics={mode:'iniciando',signalAt:null,stateAt:null,recognizedAt:null,promptAt:null,source:'',recognitionMs:null,signalLatencyMs:null};
   const normalized=file=>path.resolve(file).toLowerCase();
+  let bindingRevision=0;
+  const accountChecks=new Map();
+  async function eligibleBooks(pairs=null){
+    const books=libraryWorkbooks();
+    const results=await Promise.all(books.map(async book=>{
+      const key=normalized(book.path);
+      if(!accountChecks.has(key))accountChecks.set(key,workbookAccountKeys(book.path).catch(()=>[]));
+      const keys=await accountChecks.get(key);
+      if(!keys.length||pairs&&!pairs.some(pair=>keys.includes(pair.accountKey)))return null;
+      return book;
+    }));
+    return results.filter(Boolean);
+  }
+  function sendViewerState(entry){
+    if(!entry.win.isDestroyed())entry.win.webContents.send('account-viewer-state',entry.state);
+  }
+  function bindViewer(entry,book){
+    entry.settings={...entry.settings,workbook:book.path};
+    entry.seenOpen=true;entry.state={status:'waiting',index:-1};
+    offered.add(book.path.toLowerCase());rememberViewer(entry.settings);
+    if(lastExcelState)updateViewer(entry,lastExcelState);
+    else sendViewerState(entry);
+  }
+  async function refreshStandaloneBindings(){
+    const revision=++bindingRevision;
+    const pending=[...viewers.values()].filter(entry=>entry.standaloneAllowed&&!entry.settings.workbook&&entry.pairs.length);
+    if(!pending.length)return;
+    const choices=await Promise.all(pending.map(entry=>eligibleBooks(entry.pairs)));
+    if(revision!==bindingRevision)return;
+    for(const [index,entry] of pending.entries()){
+      const books=choices[index];
+      if(entry.win.isDestroyed()||entry.settings.workbook)continue;
+      if(books.length===1){bindViewer(entry,books[0]);continue;}
+      entry.state={status:books.length>1?'choose-workbook':'standalone',index:0,workbooks:books};
+      sendViewerState(entry);
+    }
+  }
+  ipcMain.handle('account-viewer-bind',async(event,workbook)=>{
+    const entry=viewers.get(event.sender.id);
+    if(!entry?.standaloneAllowed)throw new Error('Consulta indisponível.');
+    const book=(await eligibleBooks(entry.pairs)).find(item=>item.path===workbook);
+    if(!book)throw new Error('A planilha não está mais aberta ou não contém contas.');
+    bindViewer(entry,book);return true;
+  });
   function receiveBooks(files){
     if(!Array.isArray(files))return;
     bookNames=new Map(files.filter(Boolean).map(file=>[normalized(file),file]));
     openBooks=new Set(bookNames.keys());
+    for(const key of accountChecks.keys())if(!openBooks.has(key))accountChecks.delete(key);
     for(const entry of viewers.values()){
+      if(!entry.settings.workbook)continue;
       const key=normalized(entry.settings.workbook);
       if(openBooks.has(key))entry.seenOpen=true;
-      else if(entry.seenOpen&&!entry.win.isDestroyed())entry.win.close();
+      else if(entry.seenOpen&&!entry.win.isDestroyed()){
+        if(entry.standaloneAllowed){
+          guidance.reset(entry);entry.settings={...entry.settings,workbook:''};entry.seenOpen=false;
+          entry.state={status:'standalone',index:0};sendViewerState(entry);
+        }else entry.win.close();
+      }
     }
     for(const key of checks.keys())if(!openBooks.has(key))checks.delete(key);
     for(const key of offered)if(!openBooks.has(key))offered.delete(key);
+    void refreshStandaloneBindings();
   }
   function updateViewer(entry,state){
+    if(!entry.settings.workbook)return;
     let status=state.status,index=-1;
     if(status==='active'){if(!samePath(state.workbook,entry.settings.workbook))status='other-workbook';else{index=entry.pairs.findIndex(p=>p.accountKey===accountFromSheet(state.sheet));status=index<0?'no-match':'matched';}}
-    entry.state={status,index,sheet:state.sheet||''};
+    entry.state={status,index,sheet:state.sheet||'',workbook:path.basename(entry.settings.workbook)};
     if(status!=='matched')guidance.reset(entry);
     if(!entry.win.isDestroyed())entry.win.webContents.send('account-viewer-state',entry.state);
   }
@@ -210,6 +268,8 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
   });
   const checks=new Map();
   function recognized(state){
+    if([...viewers.values()].some(entry=>entry.standaloneAllowed&&!entry.settings.workbook&&entry.pairs.length))return;
+    if([...viewers.values()].some(entry=>samePath(entry.settings.workbook,state.workbook)&&!entry.win.isDestroyed()))return;
     diagnostics.recognizedAt=Date.now();
     void offer({...state,hasAccounts:true});
   }

@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id);
 const sides=[...document.querySelectorAll('.document')];
 const mergeReview=new URLSearchParams(location.search).get('mode')==='merge';
 document.body.classList.toggle('merge-review',mergeReview);
+let generic=false;
 let controlsPinned=false,copyTimer,pendingCopy=null,drawnIndex=-1,drawnPages=[],lastDrawnFocus=null,manualFocus=null;
 let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastSize='',guide=null,focusEnabled=true;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
@@ -140,6 +141,7 @@ async function render(){
   const current=++revision;drawnIndex=-1;clearHighlight();tasks.forEach(task=>{if(task)task.cancel()});textLayers.forEach(layer=>{if(layer)layer.cancel()});updateControls();
   try{
     await Promise.all(sides.map(async(side,i)=>{
+      if(generic&&i===1)return;
       const doc=pairs[index].documents[i],page=await pdf.getPage(doc.startPage+pages[i]-1);
       if(current!==revision)return;
       const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas'),surface=side.querySelector('.page-surface'),text=side.querySelector('.textLayer');
@@ -208,15 +210,22 @@ window.addEventListener('message',async event=>{
   if(event.data?.type==='atlas-preview-select'){pendingIndex=event.data.index;if(pdf&&pairs.length)selectPair(pendingIndex);return;}
   if(event.data?.type!=='atlas-preview-init')return;
   try{
-    pairs=event.data.pairs;if(!Array.isArray(pairs)||!pairs.length)throw new Error('Sem pares');
+    pairs=event.data.pairs;generic=event.data.generic===true;document.body.classList.toggle('generic-pdf',generic);
+    if(!generic&&(!Array.isArray(pairs)||!pairs.length))throw new Error('Sem pares');
     const loading=pdfjs.getDocument({data:new Uint8Array(event.data.bytes),isEvalSupported:false,standardFontDataUrl:new URL('./standard_fonts/',location.href).href,cMapUrl:new URL('./cmaps/',location.href).href,cMapPacked:true});
     pdf=await loading.promise;
+    if(generic){
+      const doc={name:event.data.filename||'PDF',startPage:1,pageCount:pdf.numPages};
+      pairs=[{accountKey:'PDF',documents:[doc,doc]}];
+      sides[0].querySelector('header span').textContent='DOCUMENTO PDF';
+      focusEnabled=false;applyFocus();
+    }
     $('pair').replaceChildren(...pairs.map((pair,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`Conta ${pair.accountKey}`;return option;}));
     selectPair(pendingIndex);
   }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}
 });
 const previewObserver=new ResizeObserver(()=>{
-  const areas=sides.map(side=>side.querySelector('.paper-area'));
+  const areas=(generic?sides.slice(0,1):sides).map(side=>side.querySelector('.paper-area'));
   if(areas.some(area=>!area.clientWidth||!area.clientHeight))return;
   const size=areas.map(area=>`${area.clientWidth}x${area.clientHeight}`).join('|');
   if(size===lastSize)return;

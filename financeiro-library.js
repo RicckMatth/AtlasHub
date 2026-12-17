@@ -11,8 +11,9 @@ function monthlyName(name){
   return {month:Number(match[1]),year:Number(match[3])};
 }
 function accountSequence(names){
-  const keys=names.map(worksheetAccountKey).filter(Boolean),expected=DEFAULT_ACCOUNT_SHEETS.map(worksheetAccountKey);
-  return expected.every((key,i)=>keys[i]===key)&&keys.length===expected.length;
+  const keys=names.map(worksheetAccountKey).filter(Boolean);
+  // Monthly files may add accounts or change their order. Require multiple distinct account tabs.
+  return new Set(keys).size>=2;
 }
 async function sheetNames(file){
   const xml=await workbookXml(file);

@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {

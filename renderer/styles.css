@@ -157,13 +157,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #page-pdfs.active{display:flex;flex-direction:column;min-height:0;height:100%}
 #page-pdfs .page-heading{flex:none}
 .pdf-library-frame{display:block;width:100%;flex:1;min-height:420px;border:0;border-radius:14px;background:#eef2ef}
-.pdf-workbook-dialog{width:min(480px,90vw);max-height:85vh;overflow:auto;border:1px solid #d6e2d9;border-radius:16px;padding:24px;color:#263b30;background:#f8faf8;box-shadow:0 16px 50px #183b272b}
-.pdf-workbook-dialog::backdrop{background:#172a2059}
-.pdf-workbook-dialog h2{margin:7px 0;font-size:22px}.pdf-workbook-dialog p{font-size:13px;color:#617267;line-height:1.5}
-#pdf-workbook-options{display:grid;gap:8px;margin:16px 0}
-#pdf-workbook-options label{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid #dce5de;border-radius:9px;background:white;cursor:pointer}
-#pdf-workbook-options span,#pdf-workbook-options small{display:block;overflow-wrap:anywhere}
-#pdf-workbook-options small{color:#6b7c70;margin-top:3px}
 
 .finance-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 18px;background:#fff;border:1px solid #dfe7e0;border-radius:12px}
 .finance-toolbar>div{flex:1 1 280px;min-width:0}.finance-toolbar small,.finance-preview-head small{color:#64816e;font-weight:750;font-size:9px;letter-spacing:.1em}
@@ -184,3 +177,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .finance-tabs{display:flex;gap:5px;overflow:auto;padding:14px 0 5px}.finance-tabs button{flex:none;border:1px solid #dce5dd;background:#f6f8f6;border-radius:7px;padding:7px 10px;font-size:11px}.finance-tabs button.active{background:#dceee0;border-color:#a5c6ae;color:#245437;font-weight:700}
 .finance-grid{overflow:auto;max-height:65vh;border:1px solid #dce5dd;border-radius:8px}.finance-grid table{border-collapse:collapse;min-width:100%;font-size:11px}.finance-grid td{border:1px solid #e0e7e1;min-width:85px;height:24px;padding:4px 7px;white-space:nowrap}.finance-grid tr:first-child{background:#e5f1e5;font-weight:700}
 .finance-empty{padding:20px;border:1px dashed #cad8cc;border-radius:10px;color:#68776c;grid-column:1/-1}
+
+.nav-icon svg{width:20px;height:20px;display:block}
+.main-nav .nav-item:disabled{opacity:.48;cursor:not-allowed;background:transparent;color:#69776f;box-shadow:none}
+.main-nav .nav-item:disabled .nav-icon{background:transparent;transform:none;box-shadow:none;color:#84928a}
+.sidebar-section[hidden]{display:none!important}
+
+#home-workspace-heading,#recentWorkspaces{display:none}

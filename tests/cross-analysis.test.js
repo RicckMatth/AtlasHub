@@ -32,10 +32,10 @@ test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async(
     const fakeRequire=name=>{
       if(name==='child_process')return {spawn:()=>child};
       if(name==='./filter-dialog')return ()=>({show:async()=> 'open'});
-      if(name==='./bank-automation')return {normalizeAccount:x=>x,indexAccountPdf:async file=>file===bad?[]:[{accountKey:'1234',documents:[]}]};
+      if(name==='./bank-automation')return {normalizeAccount:x=>String(x).replace(/[^0-9X]/gi,''),indexAccountPdf:async file=>file===bad?[]:[{accountKey:'1234',documents:[]}]};
       if(name==='./pdf-library')return {DEFAULT_PDF_FOLDER:dir,listPdfLibrary:()=>listPdfLibrary(dir),resolveLibraryPdf:name=>resolveLibraryPdf(name,dir)};
       if(name==='./excel-guidance')return require('../excel-guidance');
-      if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true};
+      if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true,workbookAccountKeys:async()=>['1234']};
       return require(name);
     };
     const module={exports:{}};let config={lastUnifiedPdf:{path:a}};
@@ -67,6 +67,21 @@ test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async(
     assert.equal(windows.length,3);
     const reopened=await handlers.get('account-viewer-init')({sender:windows[2].webContents});
     assert.equal(reopened.pdf,b);assert.equal(reopened.workbook,'mensal.xlsx');
+    child.stdout.write(JSON.stringify({kind:'books',workbooks:[]})+'\n');
+    child.stdout.write(JSON.stringify({status:'no-excel'})+'\n');
+    await new Promise(r=>setTimeout(r,10));
+    assert.equal(await handlers.get('pdf-library-open')({},'01.12.pdf',''),true);
+    const standaloneEvent={sender:windows[3].webContents};
+    const standalone=await handlers.get('account-viewer-init')(standaloneEvent);
+    assert.equal(standalone.state.status,'standalone');assert.equal(standalone.workbook,'');
+    child.stdout.write(JSON.stringify({kind:'books',workbooks:[workbook]})+'\n');
+    child.stdout.write(JSON.stringify({status:'active',workbook,sheet:'Conta 123-4'})+'\n');
+    await new Promise(r=>setTimeout(r,20));
+    const linked=await handlers.get('account-viewer-init')(standaloneEvent);
+    assert.equal(linked.workbook,'mensal.xlsx');assert.equal(linked.state.status,'matched');
+    assert.equal(await handlers.get('pdf-library-open')({},'invalido.pdf',''),true);
+    const generic=await handlers.get('account-viewer-init')({sender:windows[4].webContents});
+    assert.equal(generic.generic,true);assert.equal(generic.state.status,'generic');
     service.stop();
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

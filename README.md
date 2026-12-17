@@ -96,6 +96,8 @@ Abra a planilha mensal no Excel e selecione um PDF na biblioteca. Com uma pasta 
 
 ### Financeiro
 
-A aba **Financeiro** consulta `G:\DICOF\Financeiro 2026` e exibe arquivos XLSX ou XLSM com nomes mensais, como `12 - DEZEMBRO 2026.xlsx`. A lista verifica a sequência das 17 abas de contas do modelo, ignorando abas auxiliares.
+A aba **Financeiro** consulta `G:\DICOF\Financeiro 2026` e exibe arquivos XLSX ou XLSM com nomes mensais, como `12 - DEZEMBRO 2026.xlsx`. A lista verifica a presença de múltiplas abas de contas, aceitando contas adicionais e diferenças na ordem entre meses.
 
 Os cartões mostram prévias locais. Selecione um cartão para consultar as abas em modo somente leitura ou use **Abrir no Excel** para editar com o aplicativo associado ao arquivo no Windows. A prévia mostra até 24 linhas e 12 colunas de cada aba. Macros não são executadas na prévia.
+
+Na aba **PDF’s**, os documentos abrem mesmo sem Excel. Extratos com pares identificados podem se vincular a uma planilha de contas aberta posteriormente. O botão **Unificar PDFs** inicia a rotina de unificação. Explorador e Áreas de trabalho ficam temporariamente indisponíveis na navegação.

@@ -20,7 +20,21 @@
   const escape = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const rootLabel = p => String(p||'').split(/[\\/]/).filter(Boolean).at(-1) || p;
   function toast(message, error=false) { const el=$('toast'); el.textContent=message;el.classList.toggle('error',error);el.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('visible'),3800); }
-  function showPage(name) { document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer')renderExplorer();if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro(); }
+  const lockedPages=new Set(['explorer','workspaces']);
+  const navIcons={
+    home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+    explorer:'<path d="M3 7h7l2 2h9v10H3z"/><path d="M3 7V5h7l2 2"/>',
+    workspaces:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    automations:'<path d="m13 2-9 12h7l-1 8 10-13h-7z"/>',
+    financeiro:'<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M8 15h3m4 0h2"/>',
+    pdfs:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v6h5M9 13h7m-7 4h5"/>',
+    notes:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>'
+  };
+  document.querySelectorAll('.nav-item').forEach(button=>{
+    const icon=button.querySelector('.nav-icon'),shape=navIcons[button.dataset.page];
+    if(icon&&shape)icon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+shape+'</svg>';
+  });
+  function showPage(name) { if(lockedPages.has(name))return; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer')renderExplorer();if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro(); }
   let financeFiles=[],financeListVersion=0,financePreviewVersion=0,financeSelected='';
   function financeGrid(rows,mini=false){
     const table=document.createElement('table'),body=document.createElement('tbody');
@@ -91,30 +105,10 @@
   $('finance-open').onclick=async()=>{try{if(financeSelected)await window.atlas.financeOpen(financeSelected);}catch(error){toast(error.message,true);}};
   $('finance-refresh').onclick=loadFinanceiro;
   $('finance-search').oninput=drawFinanceCards;
+  $('pdf-unify').onclick=()=>bankOpen('merge');
   function openPdfLibraryPage(){
     const frame=$('pdf-library-frame');
     if(!frame.src)frame.src='atlas-pdf://viewer/library.html';
-  }
-  let choosingPdfWorkbook=false;
-  function choosePdfWorkbook(books){
-    if(books.length===1)return Promise.resolve(books[0].path);
-    if(choosingPdfWorkbook)return Promise.resolve('');
-    choosingPdfWorkbook=true;
-    const dialog=$('pdf-workbook-dialog'),options=$('pdf-workbook-options');
-    options.replaceChildren();$('confirm-pdf-workbook').disabled=!books.length;
-    books.forEach((book,index)=>{
-      const label=document.createElement('label'),radio=document.createElement('input'),text=document.createElement('span');
-      radio.type='radio';radio.name='pdf-workbook';radio.value=String(index);radio.checked=index===0;
-      const title=document.createElement('b'),path=document.createElement('small');title.textContent=book.name;path.textContent=book.path;
-      text.append(title,path);label.append(radio,text);options.append(label);
-    });
-    return new Promise(resolve=>{
-      dialog.returnValue='';dialog.addEventListener('close',()=>{
-        choosingPdfWorkbook=false;
-        const selected=options.querySelector('input:checked');
-        resolve(dialog.returnValue==='open'&&selected?books[Number(selected.value)].path:'');
-      },{once:true});dialog.showModal();
-    });
   }
   window.addEventListener('message',async event=>{
     const frame=$('pdf-library-frame'),data=event.data;
@@ -126,11 +120,7 @@
         const bytes=await window.atlas.readPdfLibrary(data.name);
         const buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);reply({bytes:buffer},[buffer]);
       }else{
-        const books=await window.atlas.pdfLibraryWorkbooks();
-        if(!books.length)throw new Error('Abra a planilha no Excel e tente novamente.');
-        const selected=await choosePdfWorkbook(books);
-        if(!selected){reply({error:'Vinculação cancelada.'});return;}
-        await window.atlas.openPdfLibrary(data.name,selected);reply({});
+        await window.atlas.openPdfLibrary(data.name,'');reply({});
       }
     }catch(error){reply({error:error.message||'Não foi possível concluir a operação.'});}
   });
@@ -143,10 +133,10 @@
   function workspaceItemIsFolder(path){for(const w of model.workspaces){const item=(w.items||[]).find(x=>(typeof x==='string'?x:x.path)===path);if(item)return typeof item==='string'||item.kind==='folder'}const entry=model.entries.find(x=>x.path===path);return entry?.isDirectory??false}
   function workspaceCard(w,compact=false) { const items=w.items||w.folders||[];const priority=w.priority||'normal';return `<article class="workspace-card ${compact?'compact':''} priority-${escape(priority)}"><div class="workspace-card-top"><span class="workspace-mark">▦</span><span class="priority-tag ${escape(priority)}">${escape((priority==='normal'?'Normal':priority).toLocaleUpperCase('pt-BR'))}</span><button class="more-button" data-workspace-menu="${escape(w.id)}" title="Remover área">···</button></div><button class="workspace-card-main" data-open-workspace="${escape(w.id)}"><b>${escape(w.name)}</b><span>${escape(w.description||'Área de trabalho')}${w.category?` · ${escape(w.category)}`:''}</span><small>${items.length} item(ns) · ordem ${Number(w.order)||0}</small></button><div class="workspace-folder-list">${items.slice(0,3).map(item=>{const itemPath=typeof item==='string'?item:item.path;const isFolder=typeof item==='string'||item.kind==='folder';return `<span>${itemIcon(itemPath,isFolder)} ${escape(rootLabel(itemPath))}</span>`}).join('')}</div>${compact?'':`<div class="workspace-actions"><button data-config-viewer="${escape(w.id)}">Selecionar planilha da consulta</button><button data-start-viewer="${escape(w.id)}" ${w.accountViewer?'':'disabled'}>Abrir consulta</button></div>`}<div class="workspace-actions"><button data-edit-workspace="${escape(w.id)}">Editar área</button><button data-add-workspace-items="${escape(w.id)}">＋ Escolher arquivos e pastas</button></div></article>`; }
   function renderWorkspaces() { const rank={urgente:0,alta:1,normal:2,baixa:3};const ordered=[...model.workspaces].sort((a,b)=>(rank[a.priority||'normal']-rank[b.priority||'normal'])||((Number(a.order)||0)-(Number(b.order)||0))||a.name.localeCompare(b.name,'pt-BR'));$('workspaceCards').innerHTML=ordered.map(w=>workspaceCard(w)).join('');$('workspaceEmpty').hidden=!!ordered.length;document.querySelectorAll('[data-open-workspace]').forEach(b=>b.onclick=()=>openWorkspace(b.dataset.openWorkspace));document.querySelectorAll('[data-edit-workspace]').forEach(b=>b.onclick=()=>openWorkspaceForm([],model.workspaces.find(w=>w.id===b.dataset.editWorkspace)));document.querySelectorAll('[data-add-workspace-items]').forEach(b=>b.onclick=()=>beginWorkspacePick(b.dataset.addWorkspaceItems));document.querySelectorAll('[data-config-viewer]').forEach(b=>b.onclick=async()=>{try{const settings=await window.atlas.configureAccountViewer(b.dataset.configViewer);if(settings){model.workspaces=(await window.atlas.getConfig()).workspaces;renderWorkspaces();toast('Consulta de contas configurada.')}}catch(e){toast(e.message,true)}});document.querySelectorAll('[data-start-viewer]').forEach(b=>b.onclick=()=>window.atlas.openAccountViewer(b.dataset.startViewer).catch(e=>toast(e.message,true)));document.querySelectorAll('[data-workspace-menu]').forEach(b=>b.onclick=async()=>{if(confirm('Remover esta área de trabalho? Os arquivos e pastas não serão apagados.')){model.workspaces=await window.atlas.deleteWorkspace(b.dataset.workspaceMenu);renderWorkspaces();renderHome();toast('Área de trabalho removida.')}}); }
-  function openWorkspace(id) { const w=model.workspaces.find(x=>x.id===id);const items=w?.items||w?.folders||[];if(!items.length){toast('Esta área ainda não contém itens.',true);return}const first=typeof items[0]==='string'?{path:items[0],kind:'folder'}:items[0];model.currentFolder=first.kind==='file'?parentFolder(first.path):first.path;model.selectedPaths=new Set(items.map(x=>typeof x==='string'?x:x.path));showPage('explorer'); }
+  function openWorkspace(id) { if(lockedPages.has('workspaces'))return; const w=model.workspaces.find(x=>x.id===id);const items=w?.items||w?.folders||[];if(!items.length){toast('Esta área ainda não contém itens.',true);return}const first=typeof items[0]==='string'?{path:items[0],kind:'folder'}:items[0];model.currentFolder=first.kind==='file'?parentFolder(first.path):first.path;model.selectedPaths=new Set(items.map(x=>typeof x==='string'?x:x.path));showPage('explorer'); }
   function openWorkspaceForm(items=[],workspace=null) { const saved=(workspace?.items||workspace?.folders||[]).map(x=>typeof x==='string'?x:x.path);model.pendingWorkspaceItems=[...new Set(items.length?items:saved)];$('workspaceForm').reset();$('workspaceForm').dataset.workspaceId=workspace?.id||'';$('workspaceModalHeading').textContent=workspace?'Editar área de trabalho':'Nova área de trabalho';$('workspaceName').value=workspace?.name||'';$('workspaceDescription').value=workspace?.description||'';$('workspaceCategory').value=workspace?.category||'';$('workspacePriority').value=workspace?.priority||'normal';$('workspaceOrder').value=String(workspace?.order??model.workspaces.length+1);$('workspaceFolderChoices').innerHTML=model.pendingWorkspaceItems.length?model.pendingWorkspaceItems.map(item=>`<label><input type="checkbox" name="workspaceItem" value="${escape(item)}" checked><span>${itemIcon(item,workspaceItemIsFolder(item))} ${escape(item)}</span></label>`).join(''):'<span class="selection-empty">A área ficará vazia. Use “Escolher arquivos e pastas” no cartão para selecionar itens pelo Explorador.</span>';showModal('workspaceModal');$('workspaceName').focus(); }
   async function saveWorkspaceForm(event) { event.preventDefault();const selected=[...document.querySelectorAll('[name="workspaceItem"]:checked')].map(x=>x.value);try{const item=await window.atlas.saveWorkspace({id:$('workspaceForm').dataset.workspaceId||undefined,name:$('workspaceName').value,description:$('workspaceDescription').value,items:selected,category:$('workspaceCategory').value,priority:$('workspacePriority').value,order:$('workspaceOrder').value});model.workspaces=model.workspaces.filter(x=>x.id!==item.id);model.workspaces.push(item);hideModal('workspaceModal');model.pendingWorkspaceItems=[];renderHome();renderWorkspaces();toast('Área de trabalho salva.')}catch(e){toast(e.message||'Não foi possível salvar a área.',true)} }
-  function beginWorkspacePick(id){const workspace=model.workspaces.find(w=>w.id===id);if(!workspace)return;model.pendingWorkspaceTargetId=id;model.selectedPaths.clear();model.currentFolder=model.currentFolder||model.profile?.home||model.folders[0];showPage('explorer');renderWorkspacePicker();}
+  function beginWorkspacePick(id){if(lockedPages.has('workspaces'))return;const workspace=model.workspaces.find(w=>w.id===id);if(!workspace)return;model.pendingWorkspaceTargetId=id;model.selectedPaths.clear();model.currentFolder=model.currentFolder||model.profile?.home||model.folders[0];showPage('explorer');renderWorkspacePicker();}
   function renderWorkspacePicker(){const bar=$('workspacePickBar'),workspace=model.workspaces.find(w=>w.id===model.pendingWorkspaceTargetId);bar.hidden=!workspace;if(workspace)$('workspacePickTitle').textContent=`Escolha itens para “${workspace.name}”`;}
   function cancelWorkspacePick(){model.pendingWorkspaceTargetId=null;model.selectedPaths.clear();$('workspacePickBar').hidden=true;drawDirectory();}
   async function confirmWorkspacePick(){const workspaceId=model.pendingWorkspaceTargetId,items=[...model.selectedPaths];if(!workspaceId)return;if(!items.length){toast('Selecione pelo menos um arquivo ou pasta.',true);return}try{for(const item of items)await window.atlas.addItemToWorkspace({workspaceId,path:item});const c=await window.atlas.getConfig();model.workspaces=c.workspaces||[];model.pendingWorkspaceTargetId=null;model.selectedPaths.clear();$('workspacePickBar').hidden=true;renderWorkspaces();renderHome();drawDirectory();toast(`${items.length} item(ns) incluído(s) na área de trabalho.`)}catch(e){toast(e.message||'Não foi possível incluir os itens.',true)}}
@@ -314,7 +304,7 @@
     finally{$('closeBankModal').disabled=false;updateBankExecuteButton()}
   }
   function bindEvents() {
-    document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>showPage(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
+    document.querySelectorAll('.nav-item:not(:disabled)').forEach(b=>b.onclick=()=>showPage(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
     $('addFolder').onclick=connectFolder;$('explorerConnect').onclick=connectFolder;$('rootSelect').onchange=e=>loadDirectory(e.target.value);$('refreshFolder').onclick=()=>loadDirectory(model.currentFolder);$('goUp').onclick=navigateParent;$('fileSearch').oninput=drawDirectory;$('selectAllItems').onchange=e=>{model.entries.filter(x=>!$('fileSearch').value||x.name.toLocaleLowerCase('pt-BR').includes($('fileSearch').value.trim().toLocaleLowerCase('pt-BR'))).forEach(x=>e.target.checked?model.selectedPaths.add(x.path):model.selectedPaths.delete(x.path));drawDirectory()};$('newFolder').onclick=async()=>{if(!model.currentFolder||!model.cloneRoot||!model.currentFolder.startsWith(model.cloneRoot))return;const name=prompt('Nome da nova pasta:');if(name===null||!name.trim())return;try{await window.atlas.createFolder({parent:model.currentFolder,name});await loadDirectory(model.currentFolder);toast('Pasta criada.')}catch(e){toast(e.message,true)}};
     $('newWorkspace').onclick=()=>openWorkspaceForm([...model.selectedPaths]);$('emptyCreateWorkspace').onclick=()=>openWorkspaceForm([...model.selectedPaths]);$('workspaceForm').onsubmit=saveWorkspaceForm;$('confirmWorkspacePick').onclick=confirmWorkspacePick;$('cancelWorkspacePick').onclick=cancelWorkspacePick;$('workspaceItemForm').onsubmit=async e=>{e.preventDefault();const id=$('workspaceTarget').value;for(const item of selectedItems())await window.atlas.addItemToWorkspace({workspaceId:id,path:item});const c=await window.atlas.getConfig();model.workspaces=c.workspaces||[];hideModal('workspaceItemModal');closeContext();renderWorkspaces();renderHome();toast('Itens incluídos na área de trabalho.')};
     document.querySelectorAll('[data-close-modal]').forEach(b=>b.onclick=()=>hideModal(b.dataset.closeModal));document.querySelectorAll('.modal-backdrop').forEach(m=>m.onclick=e=>{if(e.target===m&&m.id!=='bankModal')hideModal(m.id)});

@@ -59,3 +59,6 @@ body{height:100dvh}
 @keyframes focus-arrival{from{transform:scale(.97);opacity:.86}to{transform:scale(1);opacity:1}}
 .page-surface.focus-arrival{animation:focus-arrival 260ms cubic-bezier(.22,.7,.25,1)}
 @media(prefers-reduced-motion:reduce){.documents,.document,.page-surface{transition:none}.copy-bubble,.page-surface.focus-arrival{animation:none}}
+
+.generic-pdf .documents{grid-template-columns:minmax(0,1fr)}
+.generic-pdf .document[data-side="1"],.generic-pdf .pair-select,.generic-pdf .pair-nav,.generic-pdf .focus-toggle,.generic-pdf .position{display:none}

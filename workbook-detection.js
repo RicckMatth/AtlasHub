@@ -57,4 +57,16 @@ async function hasAccountSheets(file){
   const book=require('xlsx').read(data,{bookSheets:true});
   return (book.SheetNames||[]).some(containsAccountName);
 }
-module.exports={containsAccountName,hasAccountSheets,workbookXml,decodeXml};
+async function workbookAccountKeys(file){
+  const {worksheetAccountKey}=require('./account-order');
+  let names;
+  try{
+    const xml=await workbookXml(file);
+    names=[...xml.matchAll(/<sheet\b[^>]*\bname="([^"]*)"/gi)].map(m=>decodeXml(m[1]));
+  }catch{
+    const data=await fs.promises.readFile(file);
+    names=require('xlsx').read(data,{bookSheets:true}).SheetNames||[];
+  }
+  return [...new Set(names.map(worksheetAccountKey).filter(Boolean))];
+}
+module.exports={containsAccountName,hasAccountSheets,workbookXml,decodeXml,workbookAccountKeys};

@@ -31,3 +31,5 @@ header>div:first-child{min-width:0;flex:1}
 #pdf-library:disabled,#refresh-library:disabled{opacity:.6;cursor:wait}
 .compact-header #pdf-library,.compact-header #refresh-library{padding:4px 7px}
 @media(max-width:1050px){.viewer-actions{flex-wrap:wrap;justify-content:flex-end}.library-control label{display:none}}
+
+#bind-control[hidden]{display:none!important}#bind-workbook{max-width:220px;border:1px solid #bed3c3;border-radius:7px;padding:7px;background:white;color:#28543b}
