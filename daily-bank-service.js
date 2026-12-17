@@ -19,7 +19,7 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
         const [year,month,day]=batch.date.split('-');
         const answer=await dialog.showMessageBox(win,{type:'question',title:'Extratos diários · Atlas Hub',
           message:'Novos extratos diários identificados',
-          detail:`${batch.files.length} PDFs · ${batch.pairs} pares · ${batch.extras?.length||0} documento(s) diferente(s) · ${day}/${month}/${year}.\nO Atlas criará a pasta ${day}.${month}.${year} em RASCUNHO, moverá os originais, encaminhará os documentos diferentes a BLOQUEIO e salvará ${day}.${month}.pdf na pasta mensal.`,
+          detail:`${batch.files.length} PDFs · ${batch.pairs} pares · ${batch.extras?.length||0} documento(s) sem par · ${day}/${month}/${year}.\nO Atlas criará a pasta ${day}.${month}.${year} em RASCUNHO, moverá os originais, encaminhará os documentos sem par a BLOQUEIO e salvará ${day}.${month}.pdf na pasta mensal.`,
           buttons:['Organizar e unificar','Agora não'],defaultId:0,cancelId:1,noLink:true});
         if(answer.response!==0)return false;
         const {runDailyPipeline}=require('./daily-bank-pipeline');

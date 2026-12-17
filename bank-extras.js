@@ -54,16 +54,15 @@ async function moveBlockedDocuments(root,items,validateSource=()=>true){
   }
   return results;
 }
-async function inspectMergeExtras(files,bank,validateSource){
-  const extras=[],remaining=[];
-  if(!Array.isArray(files)||files.length>250)return {extras,remaining:files};
+async function inspectMergePlan(files,bank,validateSource){
+  if(!Array.isArray(files)||files.length>250)return null;
+  const records=[];
   for(const file of files){
     if(!validateSource(file))throw new Error('Um PDF selecionado não está acessível.');
     const stat=await fs.promises.stat(file);
-    let info;try{info=await bank.inspectDailySource(file);}catch{info=null;}
-    if(info?.kind==='outro'&&info.reason)extras.push({file,size:stat.size,mtimeMs:stat.mtimeMs,reason:info.reason});
-    else remaining.push(file);
+    let info;try{info=await bank.inspectDailySource(file);}catch{info={kind:'desconhecido',reason:'PDF ilegível ou protegido'};}
+    records.push({...info,file,size:stat.size,mtimeMs:stat.mtimeMs});
   }
-  return {extras,remaining};
+  return require('./daily-bank-watcher').buildBatch(records);
 }
-module.exports={classifyOtherDocument,blockingDirectory,moveBlockedDocuments,inspectMergeExtras};
+module.exports={classifyOtherDocument,blockingDirectory,moveBlockedDocuments,inspectMergePlan};

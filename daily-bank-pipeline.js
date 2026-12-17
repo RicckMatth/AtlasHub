@@ -44,14 +44,14 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
     }
     const extras=batch.extras||[];
     if(extras.length){
-      progress('prepare','Encaminhando documentos diferentes para BLOQUEIO…');
+      progress('prepare','Encaminhando documentos sem par para BLOQUEIO…');
       const allowed=new Set(extras.map(x=>path.resolve(x.file)));
       for(const item of extras){
         if(!samePath(path.dirname(await fs.promises.realpath(item.file)),realRoot))
           throw new Error('Um documento excedente está fora da pasta monitorada.');
       }
       report.blocked=await moveBlockedDocuments(realRoot,extras,file=>allowed.has(path.resolve(file)));
-      if(report.blocked.some(x=>!x.moved))throw new Error('Não foi possível mover todos os documentos diferentes. Confira o resumo.');
+      if(report.blocked.some(x=>!x.moved))throw new Error('Não foi possível mover todos os documentos sem par. Confira o resumo.');
     }
     progress('move','Movendo e verificando os PDFs originais…');
     const moves=await archiveSources(realRoot,report.output,batch.snapshots,realDest,(done,total)=>progress('move','Movendo e verificando os PDFs originais…',{done,total}));

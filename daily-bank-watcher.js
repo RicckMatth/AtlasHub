@@ -17,26 +17,45 @@ function isLooseName(name){
 function fingerprint(files){
   return crypto.createHash('sha256').update(JSON.stringify(files.map(f=>[path.resolve(f.file).toLowerCase(),f.size,f.mtimeMs]).sort((a,b)=>a[0].localeCompare(b[0])))).digest('hex');
 }
+// Select complete current/investment pairs. Everything else is reported as surplus.
 function buildBatch(files){
-  if(files.length<2||files.length>250)return null;
-  const extras=files.filter(f=>f.kind==='outro'&&f.reason);
-  const statements=files.filter(f=>!extras.includes(f));
-  const dates=new Set(statements.filter(f=>f.kind==='corrente').map(f=>f.date).filter(validDate));
-  if(dates.size!==1||statements.some(f=>f.kind==='corrente'&&!validDate(f.date)))return null;
-  const date=[...dates][0],groups=new Map();
-  for(const f of statements){
-    if(!f.accountKey||!['corrente','aplicação'].includes(f.kind))return null;
-    const group=groups.get(f.accountKey)||{corrente:[],aplicação:[]};group[f.kind].push(f);groups.set(f.accountKey,group);
+  if(!Array.isArray(files)||files.length<2||files.length>250)return null;
+  const candidates=files.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind));
+  const agencies=new Map();
+  for(const f of candidates){
+    if(!f.agencyKey)continue;
+    const set=agencies.get(f.accountKey)||new Set();set.add(f.agencyKey);agencies.set(f.accountKey,set);
   }
-  if(!groups.size)return null;
-  for(const group of groups.values()){
-    if(group.corrente.length!==1||group.aplicação.length!==1)return null;
-    const a=group.corrente[0].agencyKey,b=group.aplicação[0].agencyKey;
-    if(a&&b&&a!==b)return null;
+  const groups=new Map(),reasons=new Map();
+  for(const f of candidates){
+    const known=agencies.get(f.accountKey);
+    if(!f.agencyKey&&known?.size>1){reasons.set(f,'Agência ambígua');continue;}
+    const agency=f.agencyKey||(known?.size===1?[...known][0]:'');
+    const key=JSON.stringify([f.accountKey,agency]);
+    const group=groups.get(key)||{corrente:[],aplicação:[]};
+    group[f.kind].push(f);groups.set(key,group);
   }
+  const dates=[...new Set(candidates.filter(f=>f.kind==='corrente'&&validDate(f.date)).map(f=>f.date))];
+  const rank=(a,b)=>(Number(b.mtimeMs)||0)-(Number(a.mtimeMs)||0)||String(a.file).localeCompare(String(b.file),'pt-BR',{numeric:true});
+  const plans=dates.map(date=>{
+    const selected=[];
+    for(const group of groups.values()){
+      const current=group.corrente.filter(f=>f.date===date).sort(rank);
+      const investment=[...group.aplicação].sort(rank);
+      if(current.length&&investment.length)selected.push(current[0],investment[0]);
+    }
+    return {date,selected};
+  }).sort((a,b)=>b.selected.length-a.selected.length||b.date.localeCompare(a.date));
+  if(!plans.length||!plans[0].selected.length)return null;
+  const {date,selected}=plans[0],chosen=new Set(selected);
   const snapshot=({file,size,mtimeMs})=>({file,size,mtimeMs});
-  return {date,files:statements.map(f=>f.file),snapshots:statements.map(snapshot),
-    extras:extras.map(f=>({...snapshot(f),reason:f.reason})),fingerprint:fingerprint(files),pairs:groups.size};
+  const extras=files.filter(f=>!chosen.has(f)).map(f=>({
+    ...snapshot(f),reason:reasons.get(f)||f.reason||
+      (f.kind==='corrente'&&f.date!==date?'Data diferente ou inválida':
+       f.kind==='corrente'||f.kind==='aplicação'?'Extrato sem par ou excedente':'Documento sem par identificado')
+  }));
+  return {date,files:selected.map(f=>f.file),snapshots:selected.map(snapshot),extras,
+    fingerprint:fingerprint(files),pairs:selected.length/2};
 }
 function samePath(a,b){return path.relative(path.resolve(a),path.resolve(b))==='';}
 function inside(root,target){
@@ -115,9 +134,14 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
             let saved=cache.get(key);
             if(!saved||saved.signature!==signature){saved={signature,since:current.getTime(),info:undefined};cache.set(key,saved);}
             if(current.getTime()-saved.since<quietMs){unstable=true;continue;}
-            if(saved.info===undefined){try{saved.info=await inspect(file);}catch{unstable=true;continue;}}
-            if(saved.info)candidates.push({...saved.info,file,size:stat.size,mtimeMs:stat.mtimeMs,folder});
-            else unstable=true;
+            if(saved.info===undefined){
+              try{saved.info=await inspect(file);}
+              catch(error){
+                if(['InvalidPDFException','PasswordException'].includes(error.name))saved.info={kind:'desconhecido',reason:'PDF ilegível ou protegido'};
+                else {unstable=true;continue;}
+              }
+            }
+            candidates.push({...((saved.info)||{kind:'desconhecido'}),file,size:stat.size,mtimeMs:stat.mtimeMs,folder});
           }catch{}
         }
       }

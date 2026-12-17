@@ -149,20 +149,21 @@ ipcMain.handle('last-ordering-workbook',()=>{
 });
 ipcMain.handle('analyze-daily-bank-batch',async(event,payload)=>{
   if(payload?.mode!=='merge')return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
-  const {inspectMergeExtras,moveBlockedDocuments,blockingDirectory}=require('./bank-extras');
+  const {inspectMergePlan,moveBlockedDocuments,blockingDirectory}=require('./bank-extras');
   const {DAILY_ROOT,samePath}=require('./daily-bank-watcher');
   if(!Array.isArray(payload.pdfPaths)||payload.pdfPaths.length>250)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
   if(payload.outputPath&&payload.pdfPaths.some(file=>samePath(file,payload.outputPath)))
     throw new Error('O arquivo de saída não pode substituir um dos PDFs selecionados.');
-  const {extras,remaining}=await inspectMergeExtras(payload.pdfPaths,bankAutomation,isAuthorizedFile);
-  if(!extras.length||!remaining.length)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
-  const session=await bankAutomation.analyzeDailyBatch({...payload,pdfPaths:remaining},isAuthorizedFile);
+  const plan=await inspectMergePlan(payload.pdfPaths,bankAutomation,isAuthorizedFile);
+  if(!plan||!plan.extras.length)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
+  const {extras}=plan;
+  const session=await bankAutomation.analyzeDailyBatch({...payload,pdfPaths:plan.files,date:plan.date},isAuthorizedFile);
   if(session.mergeIssues.length)return session;
   let results;
   try{results=await moveBlockedDocuments(DAILY_ROOT,extras,isAuthorizedFile);}
   catch(error){results=extras.map(item=>({name:path.basename(item.file),moved:false,error:error.message}));}
   const win=BrowserWindow.fromWebContents(event.sender);
-  const lines=results.map(item=>item.moved?item.name+' → '+item.destination:item.name+' · Não movido: '+item.error);
+  const lines=results.map(item=>item.moved?item.name+' → '+item.destination+' · '+item.reason:item.name+' · Não movido: '+item.error);
   const options={type:results.some(x=>!x.moved)?'warning':'info',title:'Documentos excedentes · Atlas Hub',
     message:'Resultado do encaminhamento para BLOQUEIO',detail:lines.join('\n')+'\nPasta: '+blockingDirectory(DAILY_ROOT),buttons:['Entendi']};
   if(win)await dialog.showMessageBox(win,options);else await dialog.showMessageBox(options);

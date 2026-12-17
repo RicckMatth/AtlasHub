@@ -48,3 +48,19 @@ test('rotina diária separa documento identificado e unifica somente os pares',a
     assert.equal((await PDFDocument.load(fs.readFileSync(result.output))).getPageCount(),2);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+test('seleciona pares da mesma conta e agência e separa órfãos, duplicatas e outros dias',()=>{
+  const base={accountKey:'61980',agencyKey:'37931',date:'2026-12-16'};
+  const files=[
+    {...base,file:'corrente-antiga.pdf',kind:'corrente',mtimeMs:1},
+    {...base,file:'corrente-nova.pdf',kind:'corrente',mtimeMs:2},
+    {...base,file:'aplicacao.pdf',kind:'aplicação'},
+    {...base,file:'orfao.pdf',kind:'aplicação',accountKey:'123'},
+    {...base,file:'outro-dia.pdf',kind:'corrente',date:'2026-12-15'},
+    {file:'sem-identificacao.pdf',kind:'desconhecido'}
+  ];
+  const plan=buildBatch(files);
+  assert.equal(plan.pairs,1);
+  assert.deepEqual(plan.files,['corrente-nova.pdf','aplicacao.pdf']);
+  assert.equal(plan.extras.length,4);
+  assert.equal(buildBatch([files[0],files[3]]),null);
+});

@@ -119,13 +119,14 @@ e eventual unificação manual. O monitor pode ser desativado na aba Extratos di
 
 ### Documentos excedentes
 
-Na unificação diária e na seleção manual, documentos identificados com evidência
-clara de outro tipo, como boleto, nota fiscal ou comprovante de pagamento, são
-encaminhados para `12 - DEZEMBRO\BLOQUEIO`. O resultado informa o nome e o
-destino de cada arquivo. Nomes já existentes recebem um número adicional.
-A cópia é verificada antes de remover a origem.
+A unificação seleciona somente pares de conta corrente e aplicação da mesma
+conta e agência, quando a agência está disponível. A data com mais pares
+completos é usada no lote. Entre duplicatas do mesmo tipo, é priorizado o
+arquivo com modificação mais recente. Empates usam o nome do arquivo.
 
-Extratos incompletos, duplicados, contas desconhecidas e PDFs sem identificação
-suficiente permanecem para conferência. A rotina diária aguarda pares válidos
-antes de mover os excedentes. Falhas de movimentação são informadas e
-interrompem a unificação até a conferência.
+Os arquivos selecionados que ficarem sem par, inclusive documentos diferentes,
+duplicados e arquivos sem identificação, são encaminhados para
+`12 - DEZEMBRO/BLOQUEIO` após a identificação de pelo menos um par válido.
+O resultado informa o nome, o motivo e o destino. Nomes já existentes recebem
+um número adicional. A cópia é verificada antes de remover a origem.
+Se a movimentação falhar, a unificação é interrompida para conferência.

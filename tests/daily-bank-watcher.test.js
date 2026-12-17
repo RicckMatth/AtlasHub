@@ -16,7 +16,7 @@ test('identifica somente pares completos de uma data e ignora unificados',()=>{
   const a={file:'/a.pdf',size:1,mtimeMs:1,accountKey:'61980',kind:'corrente',date:'2026-12-16',agencyKey:'37931'};
   const b={...a,file:'/b.pdf',kind:'aplicação',date:''};
   assert.equal(buildBatch([a]),null);assert.equal(buildBatch([a,b]).pairs,1);
-  assert.equal(buildBatch([a,b,{...b,file:'/c.pdf'}]),null);
+  assert.equal(buildBatch([a,b,{...b,file:'/c.pdf'}]).extras.length,1);
   assert.equal(buildBatch([a,{...b,agencyKey:'123'}]),null);
   assert.equal(fingerprint([a,b]),fingerprint([b,a]));
 });
