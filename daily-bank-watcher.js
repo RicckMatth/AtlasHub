@@ -14,6 +14,8 @@ function isLooseName(name){
   const stem=path.basename(name,path.extname(name));
   return /\.pdf$/i.test(name)&&!/(unificad|atlas|\.partial|\.backup)/i.test(stem)&&!/^\d{1,2}[._ -]\d{1,2}(?:[._ -]\d{2,4})?$/.test(stem);
 }
+function isDateNamedPdf(name){return /^\d{1,2}[._ -]\d{1,2}(?:[._ -]\d{2,4})?\.pdf$/i.test(name);}
+function isWatchName(name){return isLooseName(name)||isDateNamedPdf(name);}
 function fingerprint(files){
   return crypto.createHash('sha256').update(JSON.stringify(files.map(f=>[path.resolve(f.file).toLowerCase(),f.size,f.mtimeMs]).sort((a,b)=>a[0].localeCompare(b[0])))).digest('hex');
 }
@@ -48,7 +50,7 @@ function buildBatch(files){
   }).sort((a,b)=>b.selected.length-a.selected.length||b.date.localeCompare(a.date));
   if(!plans.length||!plans[0].selected.length)return null;
   const {date,selected}=plans[0],chosen=new Set(selected);
-  const snapshot=({file,size,mtimeMs})=>({file,size,mtimeMs});
+  const snapshot=({file,size,mtimeMs,identifiedOriginal})=>({file,size,mtimeMs,...(identifiedOriginal?{identifiedOriginal:true}:{})});
   const extras=files.filter(f=>!chosen.has(f)).map(f=>({
     ...snapshot(f),reason:reasons.get(f)||f.reason||
       (f.kind==='corrente'&&f.date!==date?'Data diferente ou inválida':
@@ -62,9 +64,9 @@ function inside(root,target){
   const rel=path.relative(path.resolve(root),path.resolve(target));
   return rel!==''&&rel!=='..'&&!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel);
 }
-function isIncomingSource(root,file){
+function isIncomingSource(root,file,identifiedOriginal=false){
   const parts=path.relative(path.resolve(root),path.resolve(file)).split(path.sep);
-  if(!inside(root,file)||!isLooseName(parts.at(-1)))return false;
+  if(!inside(root,file)||!(isLooseName(parts.at(-1))||(identifiedOriginal&&isDateNamedPdf(parts.at(-1)))))return false;
   if(parts.length===1)return true;
   const month=Number(parts[0].slice(0,2));
   return parts.length===2&&month>=1&&month<=12&&parts[0]===monthName(month);
@@ -99,7 +101,7 @@ async function archiveSources(root,output,sources,destination,onProgress=()=>{})
     let target='';
     try{
       const real=await fs.promises.realpath(file);
-      if(!isIncomingSource(await fs.promises.realpath(root),real)||samePath(real,outputReal))throw new Error('Origem não permitida.');
+      if(!isIncomingSource(await fs.promises.realpath(root),real,typeof item!=='string'&&item.identifiedOriginal===true)||samePath(real,outputReal))throw new Error('Origem não permitida.');
       const before=await fs.promises.stat(real);
       if(typeof item!=='string'&&(before.size!==item.size||before.mtimeMs!==item.mtimeMs))throw new Error('O arquivo mudou após a unificação.');
       target=path.join(realDest,path.basename(real));
@@ -114,55 +116,118 @@ async function archiveSources(root,output,sources,destination,onProgress=()=>{})
   }
   return results;
 }
-function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),quietMs=60000,intervalMs=15000}){
-  const cache=new Map(),dismissed=new Set();let timer=null,running=false,enabled=true,lastStatus={state:'starting'},pending=false;
-  function status(value){lastStatus={...value,enabled};onStatus(lastStatus);}
-  async function scan({manual=false}={}){
-    if(running||pending)return lastStatus;
+async function mapLimited(items,limit,fn){
+  const results=new Array(items.length);let next=0;
+  await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+    while(next<items.length){const index=next++;results[index]=await fn(items[index],index);}
+  }));
+  return results;
+}
+function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
+  quietMs=12000,intervalMs=5000,pairGraceMs=25000,manualDelayMs=1200,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+  const cache=new Map(),dismissed=new Set();let timer=null,inFlight=null,enabled=true,lastStatus={state:'starting'},pending=false;
+  function status(value){lastStatus={...value,enabled};onStatus(lastStatus);return lastStatus;}
+  const signature=stat=>stat.size+':'+stat.mtimeMs;
+  async function readEntries(){
+    const entries=await fs.promises.readdir(root,{withFileTypes:true});
+    return entries.filter(e=>!e.isDirectory()&&!e.isSymbolicLink()&&isWatchName(e.name)).map(e=>path.join(root,e.name)).sort();
+  }
+  async function runScan(manual){
     if(!enabled&&!manual)return lastStatus;
-    running=true;
-    try{
-      const current=now(),folders=[root];
-      const candidates=[],seen=new Set();let rootAvailable=false,unstable=false;
-      for(const folder of folders){
-        let entries;try{entries=await fs.promises.readdir(folder,{withFileTypes:true});if(folder===root)rootAvailable=true;}catch{continue;}
-        for(const entry of entries){
-          if(!entry.isFile()||!isLooseName(entry.name))continue;
-          const file=path.join(folder,entry.name),key=path.resolve(file).toLowerCase();seen.add(key);
-          try{
-            const stat=await fs.promises.stat(file),signature=stat.size+':'+stat.mtimeMs;
-            let saved=cache.get(key);
-            if(!saved||saved.signature!==signature){saved={signature,since:current.getTime(),info:undefined};cache.set(key,saved);}
-            if(current.getTime()-saved.since<quietMs){unstable=true;continue;}
-            if(saved.info===undefined){
-              try{saved.info=await inspect(file);}
-              catch(error){
-                if(['InvalidPDFException','PasswordException'].includes(error.name))saved.info={kind:'desconhecido',reason:'PDF ilegível ou protegido'};
-                else {unstable=true;continue;}
-              }
-            }
-            candidates.push({...((saved.info)||{kind:'desconhecido'}),file,size:stat.size,mtimeMs:stat.mtimeMs,folder});
-          }catch{}
+    if(manual||['starting','unavailable'].includes(lastStatus.state))status({state:'checking',root,message:'Verificando PDFs na pasta…'});
+    let files;
+    try{files=await readEntries();}
+    catch(error){return status({state:'unavailable',root,message:'Pasta indisponível. Verifique a unidade G: e a conexão.'});}
+    const stats=await mapLimited(files,8,async file=>{
+      try{const stat=await fs.promises.stat(file);return stat.isFile()?stat:null;}catch{return null;}
+    });
+    if(manual&&files.length){
+      await wait(manualDelayMs);
+      let after;try{after=await readEntries();}catch{return status({state:'unavailable',root,message:'Não foi possível reler a pasta.'});}
+      if(files.length!==after.length||files.some((f,i)=>f!==after[i])){
+        return status({state:'waiting',root,count:after.length,message:'A pasta mudou durante a verificação. Uma nova leitura será feita automaticamente.'});
+      }
+    }
+    const time=now().getTime(),seen=new Set(),ready=[];let waiting=0,errors=0,ignored=0;
+    for(let i=0;i<files.length;i++){
+      const file=files[i],key=path.resolve(file).toLowerCase(),stat=stats[i];seen.add(key);
+      if(!stat){errors++;continue;}
+      if(manual){
+        let after;try{after=await fs.promises.stat(file);}catch{errors++;continue;}
+        if(signature(stat)!==signature(after)){waiting++;cache.delete(key);continue;}
+      }
+      let saved=cache.get(key);
+      if(!saved||saved.signature!==signature(stat)){saved={signature:signature(stat),since:time,info:undefined};cache.set(key,saved);}
+      if(manual)saved.info=undefined;
+      if(!manual&&time-saved.since<quietMs){waiting++;continue;}
+      ready.push({file,key,stat,saved});
+    }
+    for(const key of cache.keys())if(!seen.has(key))cache.delete(key);
+    const inspected=await mapLimited(ready,3,async entry=>{
+      const {file,stat,saved}=entry;
+      try{
+        if(saved.info===undefined){
+          saved.info=await inspect(file,{full:isDateNamedPdf(path.basename(file))});
         }
+        const after=await fs.promises.stat(file);
+        if(signature(stat)!==signature(after)){cache.delete(entry.key);return {waiting:true};}
+        const info=saved.info||{kind:'desconhecido'};
+        // A date-shaped name is often a previously unified PDF. Admit only a positively identified original.
+        if(info.kind==='ignorar'||(isDateNamedPdf(path.basename(file))&&
+          !(info.accountKey&&['corrente','aplicação'].includes(info.kind))))return {ignored:true};
+        return {record:{...info,file,size:stat.size,mtimeMs:stat.mtimeMs,
+          ...(isDateNamedPdf(path.basename(file))?{identifiedOriginal:true}:{})}};
+      }catch(error){
+        if(['InvalidPDFException','PasswordException'].includes(error.name))return {ignored:true};
+        return {error:true};
       }
-      for(const key of cache.keys())if(!seen.has(key))cache.delete(key);
-      if(!rootAvailable){status({state:'unavailable',root});return lastStatus;}
-      const batches=(unstable?[]:folders.map(folder=>buildBatch(candidates.filter(f=>f.folder===folder))).filter(Boolean))
-        .sort((a,b)=>b.date.localeCompare(a.date));
-      const completed=new Set(processed()),batch=batches.find(b=>!completed.has(b.fingerprint)&&!dismissed.has(b.fingerprint));
-      status({state:batch?'ready':(unstable||candidates.length)?'waiting':'watching',root,count:candidates.length});
-      if(batch){
-        pending=true;
-        try{await onOffer(batch);dismissed.add(batch.fingerprint);}
-        catch{dismissed.add(batch.fingerprint);}
-        finally{pending=false;}
-      }
-    }finally{running=false;}
+    });
+    const candidates=[];
+    for(const item of inspected){
+      if(item.record)candidates.push(item.record);
+      else if(item.waiting)waiting++;
+      else if(item.ignored)ignored++;
+      else if(item.error)errors++;
+    }
+    if(!manual){
+      let latest;try{latest=await readEntries();}catch{return status({state:'unavailable',root,message:'Não foi possível reler a pasta.'});}
+      if(files.length!==latest.length||files.some((f,i)=>f!==latest[i]))
+        return status({state:'waiting',root,count:latest.length,message:'Novos arquivos chegaram. Aguardando a próxima verificação.'});
+    }
+    const batch=buildBatch(candidates);
+    const counts={count:files.length,recognized:candidates.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind)).length,
+      waiting,errors,ignored,pairs:batch?.pairs||0};
+    const lastChange=Math.max(0,...[...cache.values()].map(item=>item.since));
+    if(waiting||(errors&&(!batch||(!manual&&time-lastChange<pairGraceMs)))){
+      return status({state:'waiting',root,...counts,message:`${files.length} PDF(s) encontrado(s) · ${waiting} em estabilização · ${errors} com falha de leitura. Nova tentativa automática.`});
+    }
+    if(batch)batch.unreadableCount=errors;
+    if(!manual&&batch&&batch.extras.some(item=>item.reason==='Extrato sem par ou excedente')&&time-lastChange<pairGraceMs)
+      return status({state:'waiting',root,...counts,message:'Pares incompletos. Aguardando possíveis extratos complementares antes de oferecer a unificação.'});
+    const completed=new Set(processed()),offer=batch&&!completed.has(batch.fingerprint)&&!dismissed.has(batch.fingerprint);
+    const message=files.length>250?'Mais de 250 PDFs na pasta. Confira o lote antes de unificar.':offer?`${batch.pairs} par(es) identificado(s)`+(errors?` · ${errors} arquivo(s) inacessível(is) mantido(s) na pasta.`:''):
+      files.length?`${files.length} PDF(s) encontrado(s) · ${counts.recognized} extrato(s) reconhecido(s) · ${ignored} ignorado(s) · ${batch?.pairs||0} par(es) disponível(is).`:'Aguardando novos extratos na pasta.';
+    status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,message});
+    if(offer&&(enabled||manual)){
+      pending=true;
+      try{await onOffer(batch);dismissed.add(batch.fingerprint);}
+      catch{dismissed.add(batch.fingerprint);}
+      finally{pending=false;}
+    }
     return lastStatus;
   }
-  return {scan, getStatus:()=>lastStatus, setEnabled:value=>{enabled=Boolean(value);if(!enabled)status({state:'disabled',root});else void scan();},
+  function scan({manual=false}={}){
+    if(inFlight){
+      if(!manual)return inFlight;
+      return inFlight.then(()=>scan({manual:true}));
+    }
+    const work=runScan(manual);
+    inFlight=work;
+    return work.finally(()=>{if(inFlight===work)inFlight=null;});
+  }
+  return {scan,getStatus:()=>lastStatus,setEnabled:value=>{enabled=Boolean(value);if(!enabled)status({state:'disabled',root});else void scan().catch(()=>{});},
     start(){if(timer)return;timer=setInterval(()=>void scan().catch(()=>{}),intervalMs);timer.unref?.();void scan().catch(()=>{});},
     stop(){if(timer)clearInterval(timer);timer=null;},
     retry(){dismissed.clear();return scan({manual:true});}};
 }
-module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,fingerprint,buildBatch,samePath,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher};
+module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,isDateNamedPdf,isWatchName,fingerprint,buildBatch,samePath,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher};

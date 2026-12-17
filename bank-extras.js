@@ -60,7 +60,9 @@ async function inspectMergePlan(files,bank,validateSource){
   for(const file of files){
     if(!validateSource(file))throw new Error('Um PDF selecionado não está acessível.');
     const stat=await fs.promises.stat(file);
-    let info;try{info=await bank.inspectDailySource(file);}catch{info={kind:'desconhecido',reason:'PDF ilegível ou protegido'};}
+    let info;try{info=await bank.inspectDailySource(file,{full:require('./daily-bank-watcher').isDateNamedPdf(path.basename(file))});}
+    catch{info={kind:'desconhecido',reason:'PDF ilegível ou protegido'};}
+    if(info?.kind==='ignorar')throw new Error('O arquivo '+path.basename(file)+' já contém múltiplos extratos. Retire-o da seleção.');
     records.push({...info,file,size:stat.size,mtimeMs:stat.mtimeMs});
   }
   return require('./daily-bank-watcher').buildBatch(records);

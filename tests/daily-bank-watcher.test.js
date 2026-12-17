@@ -23,7 +23,7 @@ test('identifica somente pares completos de uma data e ignora unificados',()=>{
 test('monitor aguarda estabilidade e não repete uma oferta recusada',async()=>{
   const f=fixture();let clock=new Date(2026,11,16,9),offers=[];
   try{
-    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:1000,
+    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:1000,manualDelayMs:0,
       inspect:async file=>file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
         file===f.investment?{accountKey:'1',kind:'aplicação'}:null,
       onOffer:async batch=>{offers.push(batch);return false;}});
@@ -48,5 +48,82 @@ test('arquiva somente origens verificadas sem sobrescrever ou perder arquivos',a
     await assert.rejects(archiveSources(f.root,f.output,files,f.root));
     const changed=await archiveSources(f.root,f.output,[{...files[1],size:0}],f.day);
     assert.equal(changed[0].moved,false);
+  }finally{f.clean();}
+});
+test('verificação manual relê PDFs imediatamente após uma amostra estável, mesmo com cache',async()=>{
+  const f=fixture();let clock=new Date(2026,11,16,9),reads=0,offers=[];
+  try{
+    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:60000,manualDelayMs:0,
+      inspect:async file=>{reads++;return file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
+        {accountKey:'1',kind:'aplicação'};},onOffer:async b=>offers.push(b)});
+    await monitor.scan();assert.equal(reads,0);
+    await monitor.retry();assert.equal(offers.length,1);assert.equal(reads,2);
+    await monitor.retry();assert.equal(offers.length,2);assert.equal(reads,4);
+  }finally{f.clean();}
+});
+test('verificação manual não oferece arquivo que mudou durante a amostra',async()=>{
+  const f=fixture();let offers=0;
+  try{
+    const monitor=createDailyWatcher({root:f.root,wait:async()=>fs.appendFileSync(f.current,'gravando'),
+      inspect:async file=>file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
+        {accountKey:'1',kind:'aplicação'},onOffer:async()=>offers++});
+    const state=await monitor.retry();assert.equal(state.state,'waiting');assert.equal(offers,0);
+  }finally{f.clean();}
+});
+test('reconhece originais com nome de data e ignora unificado pelo conteúdo',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-dated-'));let batch;
+  const current=path.join(root,'16.12.pdf'),investment=path.join(root,'17.12.pdf'),unified=path.join(root,'18.12.pdf');
+  try{
+    for(const file of [current,investment,unified])fs.writeFileSync(file,'conteudo');
+    const monitor=createDailyWatcher({root,manualDelayMs:0,inspect:async(file,options)=>{
+      assert.equal(options.full,true);
+      return file===current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
+        file===investment?{accountKey:'1',kind:'aplicação'}:{kind:'ignorar'};
+    },onOffer:async b=>{batch=b;}});
+    await monitor.retry();assert.equal(batch.pairs,1);assert.equal(batch.extras.length,0);
+    assert.ok(batch.snapshots.every(x=>x.identifiedOriginal));
+    const dest=path.join(root,'12 - DEZEMBRO','RASCUNHO','16.12.2026');
+    fs.mkdirSync(dest,{recursive:true});
+    const result=await archiveSources(root,path.join(root,'12 - DEZEMBRO','16.12.pdf'),batch.snapshots,dest);
+    assert.ok(result.every(x=>x.moved));assert.ok(fs.existsSync(unified));
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test('detecção automática reconhece arquivos novos sem esperar um clique',async()=>{
+  const f=fixture();let clock=new Date(2026,11,16,9),offers=[];
+  try{
+    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:12000,pairGraceMs:25000,
+      inspect:async file=>file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
+        {accountKey:'1',kind:'aplicação'},onOffer:async b=>offers.push(b)});
+    await monitor.scan();clock=new Date(clock.getTime()+12001);
+    await monitor.scan();assert.equal(offers.length,1);
+    fs.appendFileSync(f.current,' nova versão');
+    await monitor.scan();assert.equal(offers.length,1);
+    clock=new Date(clock.getTime()+12001);await monitor.scan();assert.equal(offers.length,2);
+  }finally{f.clean();}
+});
+test('aguarda contrapartes enquanto novos extratos podem chegar',async()=>{
+  const f=fixture();let clock=new Date(2026,11,16,9),offers=[];
+  const extra=path.join(f.root,'outro.pdf');fs.writeFileSync(extra,'extrato');
+  try{
+    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:1000,pairGraceMs:5000,
+      inspect:async file=>file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:
+        file===f.investment?{accountKey:'1',kind:'aplicação'}:{accountKey:'2',kind:'corrente',date:'2026-12-16'},
+      onOffer:async b=>offers.push(b)});
+    await monitor.scan();clock=new Date(clock.getTime()+1100);await monitor.scan();assert.equal(offers.length,0);
+    clock=new Date(clock.getTime()+4000);await monitor.scan();assert.equal(offers.length,1);assert.equal(offers[0].extras.length,1);
+  }finally{f.clean();}
+});
+test('arquivo inacessível não impede pares estáveis após tolerância e fica fora do lote',async()=>{
+  const f=fixture();let clock=new Date(2026,11,16,9),batch;
+  const locked=path.join(f.root,'bloqueado.pdf');fs.writeFileSync(locked,'ocupado');
+  try{
+    const monitor=createDailyWatcher({root:f.root,now:()=>clock,quietMs:1000,pairGraceMs:2000,
+      inspect:async file=>{if(file===locked)throw Object.assign(new Error('Acesso negado'),{code:'EACCES'});
+        return file===f.current?{accountKey:'1',kind:'corrente',date:'2026-12-16'}:{accountKey:'1',kind:'aplicação'};},
+      onOffer:async b=>{batch=b;}});
+    await monitor.scan();clock=new Date(clock.getTime()+1100);await monitor.scan();assert.equal(batch,undefined);
+    clock=new Date(clock.getTime()+1000);await monitor.scan();
+    assert.equal(batch.unreadableCount,1);assert.equal(batch.files.includes(locked),false);
+    assert.equal(batch.extras.some(x=>x.file===locked),false);assert.ok(fs.existsSync(locked));
   }finally{f.clean();}
 });

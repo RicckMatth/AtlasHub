@@ -41,7 +41,7 @@ async function pdfModule() {
 }
 async function pdfText(file, maxPages=Infinity) {
   const pdfjs = await pdfModule();
-  const data = new Uint8Array(fs.readFileSync(file));
+  const data = new Uint8Array(await fs.promises.readFile(file));
   const doc = await pdfjs.getDocument({data, useWorkerFetch:false, isEvalSupported:false, disableFontFace:true, verbosity:0}).promise;
   const pages = [];
   for (let pageNo=1; pageNo<=Math.min(doc.numPages,maxPages); pageNo++) {
@@ -336,18 +336,28 @@ async function finalizeDailyBatch(sessionId) {
 function cancelDailyBatch(sessionId){return sessions.delete(String(sessionId));}
 
 // Inspect loose incoming statements without reading the entire document.
-async function inspectDailySource(file){
-  const pages=await pdfText(file,4);
+async function inspectDailySource(file,{full=false}={}){
+  const pages=await pdfText(file,full?Infinity:4);
+  if(full){
+    const text=pages.join('\n');
+    if(/Conta\s+corrente|Extrato de Conta Corrente/i.test(text)&&
+       /Investimentos\s*[-–]?\s*Fundos|Consultas\s*[-–]\s*Investimentos/i.test(text))
+      return {kind:'ignorar',reason:'PDF com extratos de corrente e investimento'};
+  }
   const kinds=pages.map(page=>readPdfAccount(page)).filter(item=>item.key&&item.kind!=='desconhecido');
   const types=new Set(kinds.map(item=>item.kind));
   if(types.size===0){
     let reason=require('./bank-extras').classifyOtherDocument(pages);
-    if(reason)reason=require('./bank-extras').classifyOtherDocument(await pdfText(file));
+    if(reason&&!full)reason=require('./bank-extras').classifyOtherDocument(await pdfText(file));
     return reason?{kind:'outro',reason}:null;
   }
-  if(types.size!==1||new Set(kinds.map(item=>item.key)).size!==1)return null;
+  if(types.size!==1||new Set(kinds.map(item=>item.key)).size!==1)return {kind:'ignorar',reason:'PDF com múltiplos extratos ou contas'};
   const first=kinds[0];
-  const periodLine=pages.join('\n').split('\n').find(line=>/Per[ií]odo\s+do\s+extrato/i.test(line))||'';
+  const lines=pages.join('\n').split('\n');
+  const periodIndex=lines.findIndex(line=>/Per[ií]odo\s+do\s+extrato/i.test(line));
+  let periodLine=periodIndex<0?'':lines[periodIndex];
+  if(periodIndex>=0&&!dateFromText(periodLine))periodLine+=' '+(lines[periodIndex+1]||'');
+  else if(/(?:at[eé]|a)\s*$/i.test(periodLine))periodLine+=' '+(lines[periodIndex+1]||'');
   const periodDates=[...periodLine.matchAll(/(\d{2})\s*\/\s*(\d{2})\s*\/\s*(\d{4})/g)].map(m=>`${m[3]}-${m[2]}-${m[1]}`);
   const date=periodDates.length&&new Set(periodDates).size===1?periodDates[0]:'';
   return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date};

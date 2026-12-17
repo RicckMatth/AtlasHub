@@ -312,8 +312,8 @@
     showBankPdfOutput(batch.output);void analyzeBankBatch();
   }
   function dailyStatus(state){
-    const labels={starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade G:.',disabled:'Detecção desativada'};
-    $('dailyBankStatus').textContent=labels[state?.state]||'Aguardando verificação';
+    const labels={checking:'Verificando pasta…',starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade G:.',disabled:'Detecção desativada'};
+    $('dailyBankStatus').textContent=state?.message||labels[state?.state]||'Aguardando verificação';
     if(typeof state?.enabled==='boolean')$('dailyBankEnabled').checked=state.enabled;
   }
   window.atlas.onDailyBankStart(startDailyBank);

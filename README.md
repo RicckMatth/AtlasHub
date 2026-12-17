@@ -105,10 +105,12 @@ Na aba **PDF’s**, os documentos abrem mesmo sem Excel. Extratos com pares iden
 ### Extratos diários
 
 Com o Atlas Hub aberto e a unidade G: acessível, o monitor verifica a raiz de
-`G:\\DICOF\\Financeiro 2026\\04 - EXTRATOS - DIÁRIOS` a cada 15 segundos.
-A oferta aparece após os arquivos permanecerem estáveis por 60 segundos e
+`G:\\DICOF\\Financeiro 2026\\04 - EXTRATOS - DIÁRIOS` a cada 5 segundos.
+A oferta aparece após os arquivos permanecerem estáveis por 12 segundos e
 formarem pares identificáveis de conta corrente e aplicação. A data vem do
 período do extrato corrente. Períodos com datas diferentes exigem conferência.
+
+Se houver extratos sem par, o monitor aguarda até 25 segundos desde a última mudança na pasta. **Verificar agora** relê os PDFs após uma amostra de estabilidade de 1,2 segundo e limpa o cache de identificação.
 
 Ao confirmar **Organizar e unificar**, o Atlas cria a pasta do dia em
 `MM - MÊS\\RASCUNHO\\DD.MM.AAAA`, move e verifica os originais, unifica na
