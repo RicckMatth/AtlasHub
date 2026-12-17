@@ -27,6 +27,10 @@
       const report=el('dailyRunReport');report.replaceChildren();
       const rows=[['Originais movidos',String(state.moved||0)+' de '+state.total],['Pasta dos originais',state.sourceFolder||'Não criada']];
       if(finished)rows.push(['PDF unificado',state.output],['Pares unidos',String(state.pairs)]);
+      for(const item of state.blocked||[]){
+        rows.push([item.moved?'Movido para BLOQUEIO':'Falha ao mover para BLOQUEIO',
+          item.name+' · '+(item.moved?item.destination:item.error)]);
+      }
       for(const [label,value] of rows){
         const row=document.createElement('div'),title=document.createElement('small'),text=document.createElement('strong');
         title.textContent=label;text.textContent=value;row.append(title,text);report.append(row);

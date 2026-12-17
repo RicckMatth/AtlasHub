@@ -147,7 +147,29 @@ ipcMain.handle('last-ordering-workbook',()=>{
   const file=config().lastOrderingWorkbook;
   try{return file&&/\.xlsx$/i.test(file)&&isAuthorizedFile(file)&&fs.statSync(file).isFile()?file:''}catch{return ''}
 });
-ipcMain.handle('analyze-daily-bank-batch',(_,payload)=>bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile));
+ipcMain.handle('analyze-daily-bank-batch',async(event,payload)=>{
+  if(payload?.mode!=='merge')return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
+  const {inspectMergeExtras,moveBlockedDocuments,blockingDirectory}=require('./bank-extras');
+  const {DAILY_ROOT,samePath}=require('./daily-bank-watcher');
+  if(!Array.isArray(payload.pdfPaths)||payload.pdfPaths.length>250)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
+  if(payload.outputPath&&payload.pdfPaths.some(file=>samePath(file,payload.outputPath)))
+    throw new Error('O arquivo de saída não pode substituir um dos PDFs selecionados.');
+  const {extras,remaining}=await inspectMergeExtras(payload.pdfPaths,bankAutomation,isAuthorizedFile);
+  if(!extras.length||!remaining.length)return bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile);
+  const session=await bankAutomation.analyzeDailyBatch({...payload,pdfPaths:remaining},isAuthorizedFile);
+  if(session.mergeIssues.length)return session;
+  let results;
+  try{results=await moveBlockedDocuments(DAILY_ROOT,extras,isAuthorizedFile);}
+  catch(error){results=extras.map(item=>({name:path.basename(item.file),moved:false,error:error.message}));}
+  const win=BrowserWindow.fromWebContents(event.sender);
+  const lines=results.map(item=>item.moved?item.name+' → '+item.destination:item.name+' · Não movido: '+item.error);
+  const options={type:results.some(x=>!x.moved)?'warning':'info',title:'Documentos excedentes · Atlas Hub',
+    message:'Resultado do encaminhamento para BLOQUEIO',detail:lines.join('\n')+'\nPasta: '+blockingDirectory(DAILY_ROOT),buttons:['Entendi']};
+  if(win)await dialog.showMessageBox(win,options);else await dialog.showMessageBox(options);
+  const failures=results.filter(x=>!x.moved);
+  if(failures.length)session.mergeIssues.push(...failures.map(x=>({accountKey:'',files:[x.name],problems:['Não foi possível mover para BLOQUEIO: '+x.error]})));
+  return session;
+});
 ipcMain.handle('approve-daily-bank-sheet',(_,sessionId,sheetId,decision,edits)=>bankAutomation.approveDailySheet(sessionId,sheetId,decision,edits));
 // Remember only a PDF that was successfully written by the merge routine.
 function rememberUnifiedPdf(result){

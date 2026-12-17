@@ -116,3 +116,16 @@ ordem padrão e salva `DD.MM.pdf` na pasta mensal. O painel mostra as etapas e
 o resumo. Arquivos de destino existentes não são sobrescritos. Se houver falha
 após a movimentação, os originais permanecem na pasta indicada para conferência
 e eventual unificação manual. O monitor pode ser desativado na aba Extratos diarios.
+
+### Documentos excedentes
+
+Na unificação diária e na seleção manual, documentos identificados com evidência
+clara de outro tipo, como boleto, nota fiscal ou comprovante de pagamento, são
+encaminhados para `12 - DEZEMBRO\BLOQUEIO`. O resultado informa o nome e o
+destino de cada arquivo. Nomes já existentes recebem um número adicional.
+A cópia é verificada antes de remover a origem.
+
+Extratos incompletos, duplicados, contas desconhecidas e PDFs sem identificação
+suficiente permanecem para conferência. A rotina diária aguarda pares válidos
+antes de mover os excedentes. Falhas de movimentação são informadas e
+interrompem a unificação até a conferência.

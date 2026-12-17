@@ -19,19 +19,24 @@ function fingerprint(files){
 }
 function buildBatch(files){
   if(files.length<2||files.length>250)return null;
-  const dates=new Set(files.filter(f=>f.kind==='corrente').map(f=>f.date).filter(validDate));
-  if(dates.size!==1||files.some(f=>f.kind==='corrente'&&!validDate(f.date)))return null;
+  const extras=files.filter(f=>f.kind==='outro'&&f.reason);
+  const statements=files.filter(f=>!extras.includes(f));
+  const dates=new Set(statements.filter(f=>f.kind==='corrente').map(f=>f.date).filter(validDate));
+  if(dates.size!==1||statements.some(f=>f.kind==='corrente'&&!validDate(f.date)))return null;
   const date=[...dates][0],groups=new Map();
-  for(const f of files){
+  for(const f of statements){
     if(!f.accountKey||!['corrente','aplicação'].includes(f.kind))return null;
     const group=groups.get(f.accountKey)||{corrente:[],aplicação:[]};group[f.kind].push(f);groups.set(f.accountKey,group);
   }
+  if(!groups.size)return null;
   for(const group of groups.values()){
     if(group.corrente.length!==1||group.aplicação.length!==1)return null;
     const a=group.corrente[0].agencyKey,b=group.aplicação[0].agencyKey;
     if(a&&b&&a!==b)return null;
   }
-  return {date,files:files.map(f=>f.file),snapshots:files.map(({file,size,mtimeMs})=>({file,size,mtimeMs})),fingerprint:fingerprint(files),pairs:groups.size};
+  const snapshot=({file,size,mtimeMs})=>({file,size,mtimeMs});
+  return {date,files:statements.map(f=>f.file),snapshots:statements.map(snapshot),
+    extras:extras.map(f=>({...snapshot(f),reason:f.reason})),fingerprint:fingerprint(files),pairs:groups.size};
 }
 function samePath(a,b){return path.relative(path.resolve(a),path.resolve(b))==='';}
 function inside(root,target){

@@ -340,6 +340,11 @@ async function inspectDailySource(file){
   const pages=await pdfText(file,4);
   const kinds=pages.map(page=>readPdfAccount(page)).filter(item=>item.key&&item.kind!=='desconhecido');
   const types=new Set(kinds.map(item=>item.kind));
+  if(types.size===0){
+    let reason=require('./bank-extras').classifyOtherDocument(pages);
+    if(reason)reason=require('./bank-extras').classifyOtherDocument(await pdfText(file));
+    return reason?{kind:'outro',reason}:null;
+  }
   if(types.size!==1||new Set(kinds.map(item=>item.key)).size!==1)return null;
   const first=kinds[0];
   const periodLine=pages.join('\n').split('\n').find(line=>/Per[ií]odo\s+do\s+extrato/i.test(line))||'';

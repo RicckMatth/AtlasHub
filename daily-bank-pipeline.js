@@ -1,9 +1,10 @@
 // Daily workflow. Only files identified by the local monitor can enter this pipeline.
 const fs=require('fs'),path=require('path');
+const {moveBlockedDocuments}=require('./bank-extras');
 const {monthName,dayFolder,validDate,samePath,archiveSources}=require('./daily-bank-watcher');
 
 async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
-  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length};
+  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length,blocked:[]};
   let sessionId='';
   const progress=(stage,message,extra={})=>emit({stage,message,...report,...extra});
   try{
@@ -40,6 +41,17 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
       names.add(name);
       try{await fs.promises.access(path.join(realDest,path.basename(real)));throw new Error('Já existe um original com o mesmo nome na pasta do dia.');}
       catch(error){if(error.code!=='ENOENT')throw error;}
+    }
+    const extras=batch.extras||[];
+    if(extras.length){
+      progress('prepare','Encaminhando documentos diferentes para BLOQUEIO…');
+      const allowed=new Set(extras.map(x=>path.resolve(x.file)));
+      for(const item of extras){
+        if(!samePath(path.dirname(await fs.promises.realpath(item.file)),realRoot))
+          throw new Error('Um documento excedente está fora da pasta monitorada.');
+      }
+      report.blocked=await moveBlockedDocuments(realRoot,extras,file=>allowed.has(path.resolve(file)));
+      if(report.blocked.some(x=>!x.moved))throw new Error('Não foi possível mover todos os documentos diferentes. Confira o resumo.');
     }
     progress('move','Movendo e verificando os PDFs originais…');
     const moves=await archiveSources(realRoot,report.output,batch.snapshots,realDest,(done,total)=>progress('move','Movendo e verificando os PDFs originais…',{done,total}));
