@@ -2,7 +2,7 @@
   const $ = id => document.getElementById(id);
   const model = { folders: [], workspaces: [], automations: [], history: [], favorites: [], notes: [], itemMeta: {}, selectedPaths: new Set(), pendingWorkspaceItems: [], pendingWorkspaceTargetId: null, contextPath: null, flowPreview: null, profile: null, currentFolder: null, entries: [], flow: null, dragged: -1, bankPaths: [], bankWorkbook: '', bankOutputPath: '', bankSession: null, bankIndex: 0, bankOutput: null, bankDecisions: {}, bankMode: 'merge' };
   let stopMergePreview=()=>{},queuedDailyBatch=null,dailySourceDate='';
-  const pageTitles = {home:'Visão geral',explorer:'Explorador',workspaces:'Áreas de trabalho',automations:'Automações',financeiro:'Financeiro',arrecadacao:'Arrecadação',pdfs:'PDF’s',notes:'Notas'};
+  const pageTitles = {home:'Visão geral',explorer:'Explorador',workspaces:'Áreas de trabalho',automations:'Automações',financeiro:'Financeiro',arrecadacao:'Arrecadação',pdfs:'Extratos diarios',notes:'Notas'};
   const nodeTypes = {
     'source-folder': {title:'Buscar arquivos',kind:'Origem',icon:'▤',className:'node-source'},
     'source-workspace': {title:'Ler área de trabalho',kind:'Origem',icon:'▦',className:'node-source'},
