@@ -122,6 +122,10 @@ ipcMain.handle('preview-visual-automation',(_,flow)=>previewVisualAutomation(flo
 ipcMain.handle('pick-bank-pdfs',async()=>{const result=await dialog.showOpenDialog({properties:['openFile','multiSelections'],filters:[{name:'Arquivos PDF',extensions:['pdf']}]});return result.canceled?[]:result.filePaths.filter(isAuthorizedFile)});
 ipcMain.handle('pick-bank-pdf-output',async(_,defaultPath)=>{const result=await dialog.showSaveDialog({title:'Salvar PDF unificado',buttonLabel:'Salvar PDF',defaultPath:String(defaultPath||'Extratos_Unificados.pdf'),filters:[{name:'Arquivo PDF',extensions:['pdf']}]});if(result.canceled||!result.filePath)return '';return path.extname(result.filePath).toLowerCase()==='.pdf'?result.filePath:`${result.filePath}.pdf`});
 ipcMain.handle('pick-bank-workbook',async()=>{const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Pasta de trabalho Excel',extensions:['xlsx']}]});return result.canceled?'':(result.filePaths||[]).find(isAuthorizedFile)||''});
+ipcMain.handle('last-ordering-workbook',()=>{
+  const file=config().lastOrderingWorkbook;
+  try{return file&&/\.xlsx$/i.test(file)&&isAuthorizedFile(file)&&fs.statSync(file).isFile()?file:''}catch{return ''}
+});
 ipcMain.handle('analyze-daily-bank-batch',(_,payload)=>bankAutomation.analyzeDailyBatch(payload,isAuthorizedFile));
 ipcMain.handle('approve-daily-bank-sheet',(_,sessionId,sheetId,decision,edits)=>bankAutomation.approveDailySheet(sessionId,sheetId,decision,edits));
 // Remember only a PDF that was successfully written by the merge routine.
@@ -130,6 +134,7 @@ function rememberUnifiedPdf(result){
   try{
     const c=config();
     c.lastUnifiedPdf={path:path.resolve(result.mergedPdf),savedAt:new Date().toISOString()};
+    if(result.orderingWorkbook)c.lastOrderingWorkbook=path.resolve(result.orderingWorkbook);
     saveConfig(c);
   }catch(error){return {...result,rememberWarning:'O PDF foi criado, mas o Atlas não conseguiu memorizar o caminho.'};}
   return result;

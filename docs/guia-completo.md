@@ -1,6 +1,6 @@
 # Atlas Hub — Guia de uso e automações disponíveis
 
-Versão de referência 0.3.7 · Windows · Dezembro de 2026
+Versão de referência 0.3.8 · Windows · Dezembro de 2026
 
 Este guia reúne as funções disponíveis no Atlas Hub e os procedimentos para operá-las. As rotinas processam os arquivos localmente. Confira os resultados no contexto do trabalho antes de utilizá-los na conciliação oficial.
 
@@ -70,11 +70,12 @@ Reúna os extratos de conta corrente e de aplicação de cada conta. Os PDFs pre
 1. Em Automações, abra Unificar PDFs por conta.
 2. Selecione todos os PDFs do lote na janela de seleção.
 3. Informe o nome do PDF unificado e a pasta de destino.
-4. Execute a unificação. O Atlas identifica os documentos e agrupa corrente e aplicação da mesma conta.
-5. Na conclusão, confira os pares na visualização lado a lado. O topo dos documentos facilita a verificação dos números. Navegue pelos pares para conferir os demais.
-6. Abra o PDF unificado pelo botão disponível. O Atlas também tenta abri-lo automaticamente ao concluir.
+4. Selecione a planilha mãe em Planilha mãe · ordem das contas. O Atlas lembra a última usada após uma unificação bem-sucedida. Use o botão para trocá-la quando necessário.
+5. Execute a unificação. O Atlas identifica os documentos e agrupa corrente e aplicação da mesma conta.
+6. Na conclusão, confira os pares na visualização lado a lado. O topo dos documentos facilita a verificação dos números. Navegue pelos pares para conferir os demais.
+7. Abra o PDF unificado pelo botão disponível. O Atlas também tenta abri-lo automaticamente ao concluir.
 
-Cada par é gravado com a conta corrente antes da aplicação. Documentos sem identificação suficiente, pares incompletos ou duplicados podem impedir a geração. Confira a mensagem exibida e corrija o lote antes de tentar novamente. Escolha um nome de saída diferente dos arquivos de entrada.
+A ordem segue a posição das abas na planilha mãe, incluindo somente contas presentes no lote. Por exemplo, se as primeiras abas de conta forem 5.262-0 e 6.198-0, esses pares aparecem primeiro. Contas sem aba correspondente ou com correspondência ambígua interrompem a geração. A planilha mãe é apenas lida. Cada par é gravado com a conta corrente antes da aplicação. Documentos sem identificação suficiente, pares incompletos ou duplicados podem impedir a geração. Confira a mensagem exibida e corrija o lote antes de tentar novamente. Escolha um nome de saída diferente dos arquivos de entrada.
 
 O Atlas guarda o caminho do último PDF gerado para sugeri-lo na consulta automática. O caminho fica no perfil local. Se o arquivo for movido ou a unidade estiver desconectada, selecione o PDF novamente.
 
