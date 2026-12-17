@@ -5,7 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {PDFDocument,StandardFonts}=require('pdf-lib');
 const XLSX=require('xlsx');
-const {worksheetAccountKey,orderMergeGroups}=require('../account-order');
+const {DEFAULT_ACCOUNT_SHEETS,worksheetAccountKey,orderMergeGroups}=require('../account-order');
 const {analyzeDailyBatch,runDailyMergeBatch,indexAccountPdf,cancelDailyBatch}=require('../bank-automation');
 
 test('reconhece contas com máscara, dígito X e nomes com banco',()=>{
@@ -54,4 +54,27 @@ test('unificação real mantém corrente/aplicação e segue a planilha, indepen
     assert.deepEqual((await indexAccountPdf(output)).map(x=>x.accountKey),['52620','61980']);
     assert.deepEqual(XLSX.readFile(workbook,{bookSheets:true}).SheetNames,book.SheetNames);
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('unifica sem planilha usando a ordem padrão do print',async()=>{
+  assert.deepEqual(DEFAULT_ACCOUNT_SHEETS.map(worksheetAccountKey),[
+    '52620','61980','37001','78980','114367','114758','117463','160008',
+    '121177','121592','12818X','6120008','6000134','171123','95389','94897','10956'
+  ]);
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-default-order-'));
+  try{
+    const files=[];
+    for(const [name,account,kind] of [
+      ['a','6198-0','investment'],['b','5262-0','investment'],
+      ['c','6198-0','current'],['z','5262-0','current']
+    ]){
+      const file=path.join(dir,name+'.pdf');await makePdf(file,account,kind);files.push(file);
+    }
+    const output=path.join(dir,'unificado.pdf');
+    const batch=await analyzeDailyBatch({mode:'merge',pdfPaths:files,outputPath:output},()=>true);
+    assert.deepEqual(batch.mergeIssues,[]);
+    const result=await runDailyMergeBatch(batch.sessionId);
+    assert.deepEqual(result.accepted.map(x=>x.accountKey),['52620','61980']);
+    assert.deepEqual((await indexAccountPdf(output)).map(x=>x.accountKey),['52620','61980']);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

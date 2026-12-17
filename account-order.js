@@ -1,3 +1,12 @@
+// Default order follows the account tabs supplied by the operator.
+const DEFAULT_ACCOUNT_SHEETS=Object.freeze([
+  'Conta 5.262-0 BB','Conta 6.198-0 BB','Conta 3.700-1 BB','Conta 7.898-0 BB',
+  'Conta 11.436-7 BB','Conta 11.475-8 BB','Conta 11.746-3','Conta 16.000-8 BB',
+  'Conta 12.117-7','Conta 12.159-2','Conta 12.818-X','612000-8','600013-4',
+  '17112-3','9.538-9','9.489-7','Conta 1.095-6 Itaú'
+]);
+
+
 // Match account worksheets without treating unrelated numbers in a title as accounts.
 function worksheetAccountKey(name) {
   const match=String(name||'').match(/(?:^|\s)(\d[\d.]*\s*[-–]\s*[0-9X])(?=\s|$)/i);
@@ -35,4 +44,4 @@ function orderMergeGroups(groups, sheetNames) {
   return {groups:ordered,issues};
 }
 
-module.exports={worksheetAccountKey,orderMergeGroups};
+module.exports={DEFAULT_ACCOUNT_SHEETS,worksheetAccountKey,orderMergeGroups};

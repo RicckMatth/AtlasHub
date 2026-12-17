@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const {worksheetAccountKey,orderMergeGroups}=require('./account-order');
+const {DEFAULT_ACCOUNT_SHEETS,worksheetAccountKey,orderMergeGroups}=require('./account-order');
 
 const sessions = new Map();
 let pdfjsPromise;
@@ -148,11 +148,11 @@ function existingForDate(sheet, date) {
 async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, outputPath}, validatePath) {
   if(!['merge','basic','advanced'].includes(mode))throw new Error('Escolha uma etapa válida da automação.');
   const needsWorkbook=mode!=='merge';
-  const usesWorkbook=true;
+  const usesWorkbook=needsWorkbook||Boolean(workbookPath);
   const lib=usesWorkbook?xlsx():null;
   if (!Array.isArray(pdfPaths) || !pdfPaths.length) throw new Error('Selecione os PDFs do lote diário.');
   if (pdfPaths.length > 250) throw new Error('O lote excede 250 PDFs. Divida a execução para manter a revisão clara.');
-  if (usesWorkbook&&(!validatePath(workbookPath) || !/\.xlsx$/i.test(workbookPath))) throw new Error('Escolha a planilha mãe .xlsx acessível para identificar a ordem das contas.');
+  if (usesWorkbook&&(!validatePath(workbookPath) || !/\.xlsx$/i.test(workbookPath))) throw new Error('Escolha uma planilha .xlsx acessível.');
   for (const file of pdfPaths) if (!validatePath(file) || !/\.pdf$/i.test(file)) throw new Error('Um dos PDFs selecionados não está acessível neste perfil.');
   const selectedOutput=mode==='merge'?path.resolve(String(outputPath||'')):'';
   if(mode==='merge'&&(!outputPath||path.extname(selectedOutput).toLowerCase()!=='.pdf'))throw new Error('Escolha o nome e o local onde o PDF unificado será salvo.');
@@ -161,6 +161,7 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   if (needsWorkbook&&!dateKeyRequested) throw new Error('Informe uma data de referência válida.');
   let book=null,workbookStat=null;
   if(usesWorkbook){try{book=lib.readFile(workbookPath,mode==='merge'?{bookSheets:true}:{cellDates:true,cellFormula:true,cellStyles:true});}catch(error){throw new Error(`Não consegui abrir a pasta de trabalho escolhida: ${error.message}`)}workbookStat=fs.statSync(workbookPath)}
+  else if(mode==='merge')book={SheetNames:[...DEFAULT_ACCOUNT_SHEETS]};
   const sheetByKey=new Map();
   for (const name of book?.SheetNames||[]) {
     const key=worksheetAccountKey(name)||normalizeAccount(name);
@@ -232,7 +233,8 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const sessionId=`bank-${Date.now()}-${Math.random().toString(16).slice(2,8)}`;
   const orderedPdfPaths=mode==='merge'?sheets.flatMap(item=>item.sourcePaths):[];
   const targetPath=needsWorkbook?workbookPath:selectedOutput;
-  const session={id:sessionId,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'?path.resolve(workbookPath):'',orderingIssues:ordering?.issues||[],outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:path.basename(workbookPath),workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
+  const orderingIssues=(ordering?.issues||[]).map(issue=>!usesWorkbook?{...issue,problems:issue.problems.map(p=>p.replace('Conta não encontrada nas abas da planilha mãe.','Conta fora da ordem padrão. Selecione outra ordem por planilha para incluí-la.'))}:issue);
+  const session={id:sessionId,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
   sessions.set(sessionId,session);
   const mergeIssues=mode==='merge'?[...sheets.filter(s=>s.mergeProblems.length).map(s=>({accountKey:s.accountKey,agencyKey:s.agencyKey,files:s.files,problems:s.mergeProblems})),...session.orderingIssues]:[];
   return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
@@ -273,7 +275,7 @@ async function finalizeDailyBatch(sessionId) {
   if(session.mode==='merge'&&session.orderingIssues.length)throw new Error('Há contas sem correspondência única na planilha mãe.');
   if(session.approved.size!==session.sheets.length)throw new Error('Revise e confirme ou pule cada aba antes de gerar a cópia.');
   const isMerge=session.mode==='merge',stamp=session.date.replaceAll('-',''),lib=isMerge?null:xlsx();
-  if(isMerge){
+  if(isMerge&&session.orderingWorkbook){
     let current;try{current=fs.statSync(session.orderingWorkbook)}catch{throw new Error('A planilha mãe não está mais acessível. Selecione-a novamente.')}
     if(current.size!==session.workbookStat.size||current.mtimeMs!==session.workbookStat.mtimeMs)throw new Error('A planilha mãe mudou durante a análise. Execute a análise novamente para atualizar a ordem.');
   }
