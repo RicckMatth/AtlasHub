@@ -1,6 +1,6 @@
 const frame=document.getElementById('preview'),status=document.getElementById('status');
 let initial=null,state={status:'waiting',index:-1},ready=false,lastSentIndex=null,guide=null,noticeTimer,lastGuideSent='';
-let headerPinned=false,pendingCopy=null;
+let headerPinned=false,pendingCopy=null,currentPdf='',libraryFolder='';
 const headerToggle=document.getElementById('toggle-header');
 function updateHeader(){
   const compact=Boolean(guide?.focus)&&!headerPinned;
@@ -35,6 +35,7 @@ window.addEventListener('message',event=>{
   if(event.data?.type==='atlas-preview-error'){status.textContent='Não foi possível exibir o PDF.';}
 });
 function loadDocument(data){
+  currentPdf=data.pdf;syncLibrarySelection();
   initial=data;state=data.state;ready=false;lastSentIndex=null;lastGuideSent='';guide=data.guide||null;
   document.getElementById('workbook').textContent=data.workbook;
   const source=document.getElementById('pdf-source');
@@ -63,3 +64,46 @@ document.getElementById('auto-copy').onchange=async event=>{
   try{await window.atlas.setAccountViewerAutoCopy(event.target.checked);}
   catch{event.target.checked=false;}
 };
+
+const library=document.getElementById('pdf-library'),refreshLibraryButton=document.getElementById('refresh-library');
+function syncLibrarySelection(){
+  const name=String(currentPdf||'').split(/[\\/]/).pop();
+  const parent=String(currentPdf||'').replace(/[\\/][^\\/]*$/,'');
+  const inFolder=parent.replace(/\\/g,'/').toLowerCase()===libraryFolder.replace(/\\/g,'/').toLowerCase();
+  const option=inFolder?[...library.options].find(o=>o.dataset.name===name&&!o.dataset.current):null;
+  if(option){library.value=option.value;return;}
+  if(name){
+    library.querySelectorAll('[data-current]').forEach(o=>o.remove());
+    const current=document.createElement('option');current.dataset.current='true';current.dataset.name=name;
+    current.value='';current.textContent=name+' · atual';library.prepend(current);library.value='';
+  }
+}
+async function refreshLibrary(){
+  refreshLibraryButton.disabled=true;library.disabled=true;
+  try{
+    const listing=await window.atlas.accountViewerLibrary();
+    libraryFolder=listing.folder||'';library.replaceChildren();library.title=listing.folder;
+    if(!listing.available||!listing.files.length){
+      const empty=document.createElement('option');empty.value='';empty.textContent=listing.available?'Nenhum PDF na pasta':'Pasta G: indisponível';library.append(empty);
+    }
+    for(const file of listing.files){
+      const option=document.createElement('option');option.value=file.name;option.dataset.name=file.name;
+      option.textContent=file.date?file.name+' · '+file.date:file.name;library.append(option);
+    }
+    syncLibrarySelection();
+    if(!listing.available)library.title=listing.folder+' · unidade indisponível';
+  }catch(error){message.hidden=false;message.textContent=error.message||'Não foi possível listar os PDFs.';}
+  finally{refreshLibraryButton.disabled=false;library.disabled=false;}
+}
+library.onchange=async()=>{
+  const name=library.value;if(!name)return;
+  library.disabled=true;change.disabled=true;message.hidden=false;message.textContent='Abrindo o PDF selecionado…';
+  try{
+    const data=await window.atlas.selectLibraryPdf(name);
+    if(data){loadDocument(data);message.textContent='PDF substituído. A planilha continua vinculada.';}
+    else message.hidden=true;
+  }catch(error){message.textContent=error.message||'Não foi possível trocar o PDF. O anterior foi mantido.';}
+  finally{syncLibrarySelection();library.disabled=false;change.disabled=false;}
+};
+refreshLibraryButton.onclick=refreshLibrary;
+refreshLibrary();

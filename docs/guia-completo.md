@@ -1,6 +1,6 @@
 # Atlas Hub — Guia de uso e automações disponíveis
 
-Versão de referência 0.3.8 · Windows · Dezembro de 2026
+Versão de referência 0.3.9 · Windows · Dezembro de 2026
 
 Este guia reúne as funções disponíveis no Atlas Hub e os procedimentos para operá-las. As rotinas processam os arquivos localmente. Confira os resultados no contexto do trabalho antes de utilizá-los na conciliação oficial.
 
@@ -98,7 +98,8 @@ A identificação considera nomes de abas com número de conta e dígito. Contas
 - Clique no painel menos destacado para direcionar o foco a ele.
 - Role dentro dos painéis e use os controles de página quando o extrato tiver mais de uma página.
 - Selecione texto no PDF com o mouse e use Ctrl+C para copiar. O botão Copiar seleção também está disponível na consulta.
-- Use Alterar PDF se precisar trocar o documento na consulta atual.
+- Use o menu PDFs da pasta para trocar o extrato mantendo a planilha vinculada. Atualize a lista pelo botão de recarga. Alterar PDF permite escolher um arquivo em outro local.
+- Em Automações, use Reabrir análise cruzada para recuperar a consulta da planilha ativa após fechar a janela.
 
 ### Rendimento bruto
 
@@ -214,3 +215,5 @@ As automações descritas processam arquivos no computador. A consulta ao Excel 
 Para executar a partir do código, instale Node.js 20 ou superior e rode `npm ci` e `npm start` na raiz do projeto. No Windows, `npm run dist` gera o instalador NSIS. O processo compila o monitor do Excel com o compilador do .NET Framework 4 disponível no Windows.
 
 O comando `npm test` executa os testes automatizados disponíveis para a orientação do Excel e a seleção do PDF recente. O workflow Build Atlas Hub Windows gera o instalador no GitHub Actions. A validação final da integração com o Excel e dos atalhos deve ser feita em Windows.
+
+A pasta padrão dos extratos no Windows é `G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO`. A unidade precisa estar conectada e acessível ao perfil atual. O Atlas não altera as permissões da rede.

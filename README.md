@@ -77,3 +77,13 @@ de até R$ 0,10 inclusive. O Atlas não preenche células nesta consulta.
 A identificação de cabeçalhos considera as primeiras 160 linhas e 30 colunas
 da aba. O PDF precisa conter texto selecionável. Consulte o
 [guia completo](docs/guia-completo.md) para os procedimentos e limites.
+
+
+### Pasta de extratos e análise cruzada
+
+No Windows, o Atlas consulta por padrão
+`G:\DICOF\Financeiro 2026\04 - EXTRATOS - DIÁRIOS\12 - DEZEMBRO` quando a unidade está acessível.
+A janela de consulta oferece uma lista suspensa dos PDFs da pasta, ordenada por data no nome.
+Ao trocar o PDF, a planilha permanece vinculada. Use a atualização da lista para incluir arquivos novos.
+Em **Automações → Reabrir análise cruzada**, o Atlas redetecta a planilha ativa e recupera o último PDF utilizado para ela.
+Se a unidade G: estiver indisponível, conecte-a no Windows ou use **Alterar PDF** para selecionar outro local.

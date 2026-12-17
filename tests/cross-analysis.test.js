@@ -1,0 +1,61 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
+const {EventEmitter}=require('node:events'),{PassThrough}=require('node:stream');
+const {listPdfLibrary,resolveLibraryPdf,dateFromPdfName}=require('../pdf-library');
+
+test('lista PDFs da pasta por data e rejeita caminhos externos',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-library-'));
+  try{
+    for(const name of ['01.12.pdf','16.12.PDF','02.12.pdf','notas.txt'])fs.writeFileSync(path.join(dir,name),'test');
+    fs.mkdirSync(path.join(dir,'RASCUNHO'));fs.writeFileSync(path.join(dir,'RASCUNHO','17.12.pdf'),'test');
+    const list=await listPdfLibrary(dir);
+    assert.deepEqual(list.files.map(x=>x.name),['16.12.PDF','02.12.pdf','01.12.pdf']);
+    assert.deepEqual(dateFromPdfName('11.12.2026.pdf'),{day:11,month:12,year:2026});
+    assert.equal(await resolveLibraryPdf('02.12.pdf',dir),path.join(dir,'02.12.pdf'));
+    await assert.rejects(resolveLibraryPdf('../01.12.pdf',dir));
+    assert.equal((await listPdfLibrary(path.join(dir,'ausente'))).available,false);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-cross-'));
+  try{
+    const workbook=path.join(dir,'mensal.xlsx'),a=path.join(dir,'01.12.pdf'),b=path.join(dir,'02.12.pdf'),bad=path.join(dir,'invalido.pdf');
+    for(const file of [workbook,a,b,bad])fs.writeFileSync(file,'test');
+    const handlers=new Map(),windows=[],child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>{};
+    const ipcMain={handle:(name,fn)=>handlers.set(name,fn)};
+    class Window extends EventEmitter{
+      constructor(){super();this.webContents={id:windows.length+1,send(){},once(){}};windows.push(this);this.closed=false;}
+      isDestroyed(){return this.closed;}show(){}focus(){}loadFile(){}close(){this.closed=true;this.emit('closed');}
+    }
+    const fakeProcess=Object.create(process);Object.defineProperty(fakeProcess,'platform',{value:'win32'});
+    const fakeRequire=name=>{
+      if(name==='child_process')return {spawn:()=>child};
+      if(name==='./filter-dialog')return ()=>({show:async()=> 'open'});
+      if(name==='./bank-automation')return {normalizeAccount:x=>x,indexAccountPdf:async file=>file===bad?[]:[{accountKey:'1234',documents:[]}]};
+      if(name==='./pdf-library')return {DEFAULT_PDF_FOLDER:dir,listPdfLibrary:()=>listPdfLibrary(dir),resolveLibraryPdf:name=>resolveLibraryPdf(name,dir)};
+      if(name==='./excel-guidance')return require('../excel-guidance');
+      if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true};
+      return require(name);
+    };
+    const module={exports:{}};let config={lastUnifiedPdf:{path:a}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','workspace-viewer.js'),'utf8'),
+      {module,require:fakeRequire,process:fakeProcess,__dirname:path.join(__dirname,'..'),Buffer,console,Date,Set,Map,Uint8Array});
+    const service=module.exports({ipcMain,dialog:{showMessageBox:async()=>({})},BrowserWindow:Window,shell:{},config:()=>config,saveConfig:c=>config=c,isAuthorizedFile:()=>true});
+    service.start();
+    child.stdout.write(JSON.stringify({status:'active',workbook,sheet:'Conta 123-4'})+'\n');
+    for(let i=0;i<50&&!windows.length;i++)await new Promise(r=>setTimeout(r,10));
+    assert.equal(windows.length,1);
+    const event={sender:windows[0].webContents};
+    const switched=await handlers.get('account-viewer-select-library-pdf')(event,'01.12.pdf');
+    assert.equal(switched.pdf,a);assert.equal(switched.workbook,'mensal.xlsx');
+    await assert.rejects(handlers.get('account-viewer-select-library-pdf')(event,'invalido.pdf'));
+    assert.equal((await handlers.get('account-viewer-init')(event)).pdf,a);
+    windows[0].close();
+    assert.equal(await handlers.get('reopen-cross-analysis')(),true);
+    assert.equal(windows.length,2);
+    const reopened=await handlers.get('account-viewer-init')({sender:windows[1].webContents});
+    assert.equal(reopened.pdf,a);assert.equal(reopened.workbook,'mensal.xlsx');
+    service.stop();
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

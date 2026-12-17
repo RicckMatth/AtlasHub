@@ -9,7 +9,7 @@ async function scan(){selected=-1;$('confirm').disabled=true;$('folderName').tex
   }catch(error){$('hint').textContent=error.message;}}
 $('browse').onclick=async()=>{try{folder=await window.atlas.filterDialogFolder();await scan()}catch(e){$('hint').textContent=e.message}};
 window.atlas.filterDialogInit().then(data=>{kind=data.kind;if(kind==='offer'){$('offer').hidden=false;$('title').textContent=data.pdfName?'Planilha e PDF identificados':'Planilha identificada';
-  $('description').textContent=`O Atlas reconheceu a planilha Excel ${data.workbook}. ${data.source==='recent'?'O último PDF unificado foi localizado.':data.pdfName?'O PDF selecionado está pronto para consulta.':'Escolha o PDF unificado para consultar as contas.'}`;
+  $('description').textContent=`O Atlas reconheceu a planilha Excel ${data.workbook}. ${data.source==='recent'?'Um PDF foi localizado para a consulta.':data.pdfName?'O PDF selecionado está pronto para consulta.':'Escolha o PDF unificado para consultar as contas.'}`;
   $('recognized-pdf').textContent=data.pdfName||'Nenhum PDF unificado disponível';
   $('pdf-location').textContent=data.pdfPath||( 'Selecione um PDF para continuar.');
   $('change').hidden=!data.pdfName;

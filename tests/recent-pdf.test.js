@@ -23,6 +23,7 @@ async function scenario(actions,hasRecent=true){
     if(name==='child_process')return {spawn:()=>child};
     if(name==='./filter-dialog')return ()=>filters;
     if(name==='./excel-guidance')return require('../excel-guidance');
+    if(name==='./pdf-library')return {DEFAULT_PDF_FOLDER:'',listPdfLibrary:async()=>({available:false,files:[]})};
     if(name==='./bank-automation')return {normalizeAccount:x=>x,indexAccountPdf:async file=>{indexed.push(file);return [{accountKey:'123-4',documents:[]}];}};
     if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true};
     return require(name);

@@ -23,3 +23,11 @@ header>div:first-child{min-width:0;flex:1}
 .compact-header #status{padding:5px 9px}
 .compact-header .viewer-actions{gap:7px}
 .compact-header #change-pdf{padding:5px 9px}
+.library-control{display:flex;align-items:center;gap:6px;min-width:0}
+.library-control label{font-size:11px;font-weight:600;color:#41614c;white-space:nowrap}
+#pdf-library,#refresh-library{border:1px solid #bed3c3;border-radius:8px;background:#fff;color:#28543b;font:600 12px 'Segoe UI',Arial,sans-serif;padding:8px;cursor:pointer}
+#pdf-library{width:125px;max-width:18vw}
+#refresh-library{padding:7px 9px}
+#pdf-library:disabled,#refresh-library:disabled{opacity:.6;cursor:wait}
+.compact-header #pdf-library,.compact-header #refresh-library{padding:4px 7px}
+@media(max-width:1050px){.viewer-actions{flex-wrap:wrap;justify-content:flex-end}.library-control label{display:none}}
