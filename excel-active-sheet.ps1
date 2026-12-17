@@ -20,31 +20,44 @@ public static class AtlasForeground {
 } catch { }
 function Get-AtlasLayout($sheet, $key) {
   if ($layoutCache.ContainsKey($key)) { return $layoutCache[$key] }
-  $layout = @{ yield = @(); saldo = @(); ends = @(); investment = 0 }
-  $range = $null
+  $layout = @{ yield = @(); saldo = @(); ends = @(); current = 0; investment = 0; last = 160 }
+  $range = $null; $used = $null; $usedRows = $null
   try {
-    $range = $sheet.Range('A1:AD160')
-    $values = $range.Value2
-    for ($r = 1; $r -le $values.GetUpperBound(0); $r++) {
-      for ($c = 1; $c -le $values.GetUpperBound(1); $c++) {
-        if ($values[$r,$c] -isnot [string]) { continue }
-        $text = (($values[$r,$c].Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToLowerInvariant() -replace '[^a-z0-9]+', ' ').Trim()
-        if ($text -eq 'rendimento acumulado do dia') { $layout.yield += ,@($r,$c) }
-        if ($text -eq 'saldo') { $layout.saldo += ,@($r,$c) }
-        if ($text -eq 'conta investimento' -or $text -eq 'conta aplicacao') { $layout.investment = $r }
-        if ($text.StartsWith('saldo final conta ')) { $layout.ends += $r }
+    $used = $sheet.UsedRange; $usedRows = $used.Rows
+    $layout.last = [Math]::Min(4096, [Math]::Max(160, [int]$used.Row + [int]$usedRows.Count - 1))
+    for ($first = 1; $first -le $layout.last; $first += 512) {
+      $final = [Math]::Min($layout.last, $first + 511)
+      $range = $sheet.Range("A${first}:AD${final}"); $values = $range.Value2
+      if ($values -is [Array]) {
+        for ($r = $values.GetLowerBound(0); $r -le $values.GetUpperBound(0); $r++) {
+          for ($c = $values.GetLowerBound(1); $c -le $values.GetUpperBound(1); $c++) {
+            if ($values[$r,$c] -isnot [string]) { continue }
+            $text = (($values[$r,$c].Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToLowerInvariant() -replace '[^a-z0-9]+', ' ').Trim()
+            $row = $first + $r - $values.GetLowerBound(0); $col = $c - $values.GetLowerBound(1) + 1
+            if ($text -eq 'rendimento acumulado do dia') { $layout.yield += ,@($row,$col) }
+            if ($text -eq 'saldo') { $layout.saldo += ,@($row,$col) }
+            if ($text -eq 'conta corrente' -and -not $layout.current) { $layout.current = $row }
+            if (($text -eq 'conta investimento' -or $text -eq 'conta aplicacao') -and -not $layout.investment) { $layout.investment = $row }
+            if ($text.StartsWith('saldo final conta ')) { $layout.ends += $row }
+          }
+        }
       }
+      [void][Runtime.InteropServices.Marshal]::ReleaseComObject($range); $range = $null
     }
     if ($layoutCache.Count -ge 128) { $layoutCache.Clear() }
     $layoutCache[$key] = $layout
-  } finally { if ($null -ne $range) { try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($range) } catch {} } }
+  } finally {
+    foreach ($obj in @($range,$usedRows,$used)) {
+      if ($null -ne $obj) { try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($obj) } catch {} }
+    }
+  }
   return $layout
 }
 function Get-AtlasBalance($sheet, $layout, $row, $column) {
   $col = 0; $start = 0; $end = 0; $range = $null
   foreach ($header in $layout.saldo) {
     $limit = @($layout.ends | Where-Object { $_ -gt $header[0] } | Sort-Object | Select-Object -First 1)
-    $last = if ($limit.Count) { [int]$limit[0] } else { 160 }
+    $last = if ($limit.Count) { [int]$limit[0] } else { $layout.last }
     if ($column -eq $header[1] -and $row -gt $header[0] -and $row -le $last) {
       $col = $column; $start = $row; $end = $row; break
     }
@@ -54,7 +67,7 @@ function Get-AtlasBalance($sheet, $layout, $row, $column) {
     if ($null -ne $header) {
       $col = [int]$header[1]; $start = [int]$header[0] + 1
       $limit = @($layout.ends | Where-Object { $_ -ge $start } | Sort-Object | Select-Object -First 1)
-      $end = if ($limit.Count) { [int]$limit[0] } else { 160 }
+      $end = if ($limit.Count) { [int]$limit[0] } else { $layout.last }
     }
   }
   if (-not $col -or $end -lt $start) { return @{ value=$null; address='' } }
@@ -88,11 +101,12 @@ function Send-AtlasInteraction($excel, $sheet, $bookPath, $sheetName) {
     }
     $window = $excel.ActiveWindow
     if ($window) { $scroll = [int]$window.ScrollRow }
-    $visible = $false
+    $visible = $false; $visibleCount = 0
     if ($window) {
       $visibleRange = $window.VisibleRange
       $visibleRows = $visibleRange.Rows
-      $visible = $row -ge $scroll -and $row -lt ($scroll + [int]$visibleRows.Count)
+      $visibleCount = [int]$visibleRows.Count
+      $visible = $row -ge $scroll -and $row -lt ($scroll + $visibleCount)
     }
     $target = $false
     foreach ($header in $layout.yield) {
@@ -104,7 +118,7 @@ function Send-AtlasInteraction($excel, $sheet, $bookPath, $sheetName) {
     }
     $balance = Get-AtlasBalance $sheet $layout $row $column
     $json = @{ kind='interaction'; workbook=$bookPath; sheet=$sheetName; row=$row; column=$column;
-      scrollRow=$scroll; investmentRow=$layout.investment; target=$target; foreground=$foreground;
+      scrollRow=$scroll; visibleRows=$visibleCount; currentRow=$layout.current; investmentRow=$layout.investment; target=$target; foreground=$foreground;
       balance=$balance.value; balanceAddress=$balance.address;
       at=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } | ConvertTo-Json -Compress
     [Console]::WriteLine($json)

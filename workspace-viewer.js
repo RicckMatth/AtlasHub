@@ -16,7 +16,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     previousByWorkbook.set(normalized(settings.workbook),settings.pdf);
     try{const c=config();c.lastCrossAnalysis={workbook:settings.workbook,pdf:settings.pdf};saveConfig(c);}catch{}
   }
-  async function replaceViewerPdf(entry,pdf){
+  async function replaceViewerPdf(entry,pdf,preferredAccount){
     if(!pdf||samePath(pdf,entry.settings.pdf))return null;
     if(entry.switching)throw new Error('Aguarde a troca do PDF em andamento.');
     entry.switching=true;
@@ -25,13 +25,20 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
       if(!pairs.length&&(!entry.standaloneAllowed||entry.settings.workbook))throw new Error('Não encontrei pares completos de conta corrente e aplicação nesse PDF. O PDF anterior foi mantido.');
       const bytes=new Uint8Array(await fs.promises.readFile(pdf));
       if(entry.win.isDestroyed())return null;
-      guidance.reset(entry);entry.settings={...entry.settings,pdf};entry.pairs=pairs;
+      const preferred=typeof preferredAccount==='string'&&entry.pairs.some(p=>p.accountKey===preferredAccount)?preferredAccount:'';
+      const preferredIndex=preferred?pairs.findIndex(p=>p.accountKey===preferred):-1;
+      const selectedIndex=preferredIndex>=0?preferredIndex:0;
+      guidance.reset(entry);entry.settings={...entry.settings,pdf};entry.pairs=pairs;entry.browsing=null;
       entry.state=entry.settings.workbook?{status:'waiting',index:-1}:{status:pairs.length?'standalone':'generic',index:0};
       if(lastExcelState)updateViewer(entry,lastExcelState);
+      if(preferredIndex>=0&&entry.settings.workbook&&entry.state.index!==preferredIndex){
+        entry.browsing={workbook:lastExcelState?.workbook,sheet:lastExcelState?.sheet,interaction:interactionKey(lastInteraction)};
+        entry.state={status:'browsing',index:preferredIndex,workbook:path.basename(entry.settings.workbook)};
+      }
       if(!entry.settings.workbook&&pairs.length)void refreshStandaloneBindings();
       if(lastInteraction)guidance.update(entry,lastInteraction);
       rememberViewer(entry.settings);
-      return {pairs,bytes,generic:!pairs.length,workbook:entry.settings.workbook?path.basename(entry.settings.workbook):'',pdf,state:entry.state,guide:entry.currentGuide||null};
+      return {pairs,bytes,generic:!pairs.length,workbook:entry.settings.workbook?path.basename(entry.settings.workbook):'',pdf,state:entry.state,guide:entry.currentGuide||null,selectedIndex,selectedAccountKey:pairs[selectedIndex]?.accountKey||'',accountPreserved:preferred?preferredIndex>=0:null};
     }finally{entry.switching=false;}
   }
   function accountFromSheet(name){const match=String(name||'').match(/\d[\d.]*\s*[-–]\s*[0-9X]/i);return match?bank.normalizeAccount(match[0]):'';}
@@ -80,18 +87,18 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');
     return viewerPayload(entry);
   });
-  ipcMain.handle('account-viewer-change-pdf',async event=>{
+  ipcMain.handle('account-viewer-change-pdf',async(event,account)=>{
     const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');
     const pdf=await choosePdf(entry.win);if(!pdf)return null;
-    return replaceViewerPdf(entry,pdf);
+    return replaceViewerPdf(entry,pdf,account);
   });
   ipcMain.handle('account-viewer-library',async event=>{
     if(!viewers.has(event.sender.id))throw new Error('Consulta encerrada.');
     return listPdfLibrary();
   });
-  ipcMain.handle('account-viewer-select-library-pdf',async(event,name)=>{
+  ipcMain.handle('account-viewer-select-library-pdf',async(event,name,account)=>{
     const entry=viewers.get(event.sender.id);if(!entry)throw new Error('Consulta encerrada.');
-    return replaceViewerPdf(entry,await resolveLibraryPdf(name));
+    return replaceViewerPdf(entry,await resolveLibraryPdf(name),account);
   });
   ipcMain.handle('pdf-library-list',()=>listPdfLibrary());
   ipcMain.handle('pdf-library-read',async(_,name)=>{
@@ -187,7 +194,14 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     for(const key of offered)if(!openBooks.has(key))offered.delete(key);
     void refreshStandaloneBindings();
   }
+  function interactionKey(event){
+    return event?JSON.stringify([event.workbook,event.sheet,event.row,event.column,event.scrollRow]):'';
+  }
   function updateViewer(entry,state){
+    if(entry.browsing){
+      if(state.status==='active'&&samePath(state.workbook,entry.browsing.workbook)&&state.sheet===entry.browsing.sheet)return;
+      entry.browsing=null;
+    }
     if(!entry.settings.workbook)return;
     let status=state.status,index=-1;
     if(status==='active'){if(!samePath(state.workbook,entry.settings.workbook))status='other-workbook';else{index=entry.pairs.findIndex(p=>p.accountKey===accountFromSheet(state.sheet));status=index<0?'no-match':'matched';}}
@@ -302,7 +316,13 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     if(message.kind==='books'){receiveBooks(message.workbooks);return;}
     if(message.kind==='interaction'){
       lastInteraction=message;
-      for(const entry of viewers.values())guidance.update(entry,message);
+      for(const entry of viewers.values()){
+        if(entry.browsing&&interactionKey(message)!==entry.browsing.interaction&&
+          samePath(message.workbook,entry.settings.workbook)&&message.sheet===lastExcelState?.sheet){
+          entry.browsing=null;if(lastExcelState)updateViewer(entry,lastExcelState);
+        }
+        guidance.update(entry,message);
+      }
       return;
     }
     const state=message;

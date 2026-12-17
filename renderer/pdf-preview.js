@@ -101,10 +101,14 @@ function highlightGross(scroll=false){
     return;
   }
 }
-function effectiveFocus(){return focusEnabled?(manualFocus||guide?.focus):null;}
+function effectiveFocus(){
+  if(!focusEnabled||manualFocus==='both')return null;
+  return manualFocus||guide?.focus||null;
+}
 function applyFocus(){
   const docs=document.querySelector('.documents');
   const focus=effectiveFocus();
+  notify('atlas-preview-focus',{focus});
   docs.classList.toggle('focus-investment',focus==='investment');
   docs.classList.toggle('focus-current',focus==='current');
   sides.forEach((side,i)=>side.classList.toggle('focused',focus===(i===0?'current':'investment')));
@@ -149,7 +153,8 @@ async function render(){
       const content=await page.getTextContent();if(current!==revision)return;
       const width=Math.max(100,area.clientWidth-24),height=Math.max(100,area.clientHeight-24);
       const crop=mergeReview?headerFraction(content,original):1;
-      const viewport=page.getViewport({scale:Math.min(width/original.width,height/(original.height*crop))});
+      const focused=effectiveFocus()===(i===0?'current':'investment');
+      const viewport=page.getViewport({scale:Math.min(width/original.width,height*(focused?1.2:1)/(original.height*crop))});
       const ratio=Math.min(window.devicePixelRatio||1,2),buffer=document.createElement('canvas');
       buffer.width=Math.floor(viewport.width*ratio);buffer.height=Math.floor(viewport.height*ratio);
       surface.style.width=`${viewport.width}px`;surface.style.height=`${viewport.height*crop}px`;surface.style.setProperty('--scale-factor',viewport.scale);text.replaceChildren();
@@ -181,6 +186,7 @@ function selectPair(value){
   initialized=true;index=next;pages=[1,1];manualFocus=null;
   if(guide?.index!==index){guide=null;applyFocus();}else if(guide?.highlight&&guide.gross)pages[1]=guide.gross.pageOffset+1;
   sides.forEach(side=>{side.querySelector('.paper-area').scrollTop=0;});
+  if(!generic&&!mergeReview)notify('atlas-preview-pair-changed',{accountKey:pairs[index].accountKey});
   render();
 }
 $('pair').onchange=event=>selectPair(Number(event.target.value));
@@ -192,13 +198,19 @@ $('copy-text').onclick=async()=>{
   try{await navigator.clipboard.writeText(text);}catch{document.execCommand('copy');}
 };
 sides.forEach((side,i)=>{
-  let pointerStart=null;
+  let pointerStart=null,clickTimer;
   side.addEventListener('pointerdown',event=>{pointerStart={x:event.clientX,y:event.clientY};});
+  side.addEventListener('dblclick',()=>clearTimeout(clickTimer));
   side.addEventListener('click',event=>{
-    if(mergeReview||!focusEnabled||!pointerStart||event.target.closest('button,select,input,label'))return;
+    if(mergeReview||generic||!focusEnabled||!pointerStart||event.target.closest('button,select,input,label'))return;
     if(Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>5||window.getSelection()?.toString())return;
     const focus=i===0?'current':'investment';
-    if(effectiveFocus()&&effectiveFocus()!==focus){manualFocus=focus;applyFocus();}
+    if(effectiveFocus()===focus)return;
+    clearTimeout(clickTimer);
+    clickTimer=setTimeout(()=>{
+      if(window.getSelection()?.toString())return;
+      manualFocus=focus;side.querySelector('.paper-area').scrollTop=0;applyFocus();
+    },220);
   });
   side.querySelector('.prev-page').onclick=()=>{if(pages[i]>1){pages[i]--;side.querySelector('.paper-area').scrollTop=0;render()}};
   side.querySelector('.next-page').onclick=()=>{if(pages[i]<pairs[index].documents[i].pageCount){pages[i]++;side.querySelector('.paper-area').scrollTop=0;render()}};
@@ -220,6 +232,8 @@ window.addEventListener('message',async event=>{
       sides[0].querySelector('header span').textContent='DOCUMENTO PDF';
       focusEnabled=false;applyFocus();
     }
+    const preferred=pairs.findIndex(pair=>pair.accountKey===event.data.preferredAccount);
+    if(preferred>=0)pendingIndex=preferred;
     $('pair').replaceChildren(...pairs.map((pair,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`Conta ${pair.accountKey}`;return option;}));
     selectPair(pendingIndex);
   }catch{$('message').textContent='Não foi possível carregar o PDF unificado.';notify('atlas-preview-error');}

@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createGuidance,matchesBalance}=require('../excel-guidance');
+const {createGuidance,matchesBalance,sectionFocus}=require('../excel-guidance');
 const {findGrossGuidance,findBalanceGuidance}=require('../bank-automation');
 function setup(){
   let time=10000,callback=null,clipboard=[],messages=[];
@@ -68,4 +68,14 @@ test('rolagem troca o foco sem copiar',()=>{
   assert.equal(s.messages.at(-1)[1].focus,'current');
   s.controller.update(s.entry,{...s.event,target:false,scrollRow:45});
   assert.equal(s.messages.at(-1)[1].focus,'investment');assert.equal(s.pending(),false);
+});
+
+test('foco acompanha a seção real em abas longas e respeita a célula clicada',()=>{
+  const base={currentRow:7,investmentRow:201,visibleRows:40,row:10,column:5,scrollRow:8};
+  assert.equal(sectionFocus(base,null),'current');
+  assert.equal(sectionFocus({...base,scrollRow:170},base),'investment');
+  assert.equal(sectionFocus({...base,row:205,scrollRow:170},{...base,scrollRow:170}),'investment');
+  assert.equal(sectionFocus({...base,row:180,scrollRow:170},{...base,row:205,scrollRow:170}),'current');
+  assert.equal(sectionFocus({...base,scrollRow:120},{...base,scrollRow:170}),'current');
+  assert.equal(sectionFocus({...base,target:true},null),'investment');
 });

@@ -54,7 +54,7 @@ internal sealed class Monitor : ApplicationContext {
     private sealed class Headers {
         public readonly List<int[]> Yield = new List<int[]>();
         public readonly List<int[]> Saldo = new List<int[]>();
-        public int InvestmentRow;
+        public int CurrentRow, InvestmentRow, LastRow;
         public readonly List<int> Ends = new List<int>();
     }
     private readonly Dictionary<string, Headers> headers = new Dictionary<string, Headers>();
@@ -66,24 +66,38 @@ internal sealed class Monitor : ApplicationContext {
         Headers result;
         if (headers.TryGetValue(key, out result)) return result;
         result = new Headers();
-        object range = null;
+        object used = null, usedRows = null, range = null;
         try {
-            range = ((dynamic)sheet).Range["A1:AD160"];
-            object[,] values = (object[,])((dynamic)range).Value2;
-            for (int row = values.GetLowerBound(0); row <= values.GetUpperBound(0); row++) {
-                for (int col = values.GetLowerBound(1); col <= values.GetUpperBound(1); col++) {
-                    string raw = values[row, col] as string;
-                    if (String.IsNullOrEmpty(raw)) continue;
-                    string text = Normal(raw);
-                    if (text == "rendimento acumulado do dia") result.Yield.Add(new int[] { row, col });
-                    if (text == "saldo") result.Saldo.Add(new int[] { row, col });
-                    if (text == "conta investimento" || text == "conta aplicacao") result.InvestmentRow = row;
-                    if (text.StartsWith("saldo final conta ")) result.Ends.Add(row);
+            used = ((dynamic)sheet).UsedRange;
+            usedRows = ((dynamic)used).Rows;
+            int last = Math.Min(4096, Math.Max(160, (int)((dynamic)used).Row + (int)((dynamic)usedRows).Count - 1));
+            result.LastRow = last;
+            // Read in batches so long account sheets are covered without a large COM allocation.
+            for (int first = 1; first <= last; first += 512) {
+                int final = Math.Min(last, first + 511);
+                range = ((dynamic)sheet).Range["A" + first + ":AD" + final];
+                object[,] values = ((dynamic)range).Value2 as object[,];
+                if (values != null) {
+                    for (int r = values.GetLowerBound(0); r <= values.GetUpperBound(0); r++) {
+                        for (int c = values.GetLowerBound(1); c <= values.GetUpperBound(1); c++) {
+                            string raw = values[r, c] as string;
+                            if (String.IsNullOrEmpty(raw)) continue;
+                            string text = Normal(raw);
+                            int row = first + r - values.GetLowerBound(0);
+                            int col = c - values.GetLowerBound(1) + 1;
+                            if (text == "rendimento acumulado do dia") result.Yield.Add(new int[] { row, col });
+                            if (text == "saldo") result.Saldo.Add(new int[] { row, col });
+                            if (text == "conta corrente" && result.CurrentRow == 0) result.CurrentRow = row;
+                            if ((text == "conta investimento" || text == "conta aplicacao") && result.InvestmentRow == 0) result.InvestmentRow = row;
+                            if (text.StartsWith("saldo final conta ")) result.Ends.Add(row);
+                        }
+                    }
                 }
+                Release(range); range = null;
             }
             if (headers.Count >= 128) headers.Clear();
             headers[key] = result;
-        } catch { } finally { Release(range); }
+        } catch { } finally { Release(range); Release(usedRows); Release(used); }
         return result;
     }
     private static double? Number(object value) {
@@ -101,7 +115,7 @@ internal sealed class Monitor : ApplicationContext {
         address = "";
         int start = 0, col = 0, end = 0;
         foreach (int[] header in layout.Saldo) {
-            int limit = layout.Ends.Where(x => x > header[0]).DefaultIfEmpty(160).Min();
+            int limit = layout.Ends.Where(x => x > header[0]).DefaultIfEmpty(layout.LastRow > 0 ? layout.LastRow : 160).Min();
             if (column == header[1] && row > header[0] && row <= limit) {
                 start = end = row; col = column; break;
             }
@@ -111,7 +125,7 @@ internal sealed class Monitor : ApplicationContext {
             int[] header = layout.Saldo.FirstOrDefault(h => h[0] > section);
             if (header != null) {
                 col = header[1]; start = header[0] + 1;
-                end = layout.Ends.Where(x => x >= start).DefaultIfEmpty(160).Min();
+                end = layout.Ends.Where(x => x >= start).DefaultIfEmpty(layout.LastRow > 0 ? layout.LastRow : 160).Min();
             }
         }
         if (col == 0 || end < start) return null;
@@ -149,14 +163,14 @@ internal sealed class Monitor : ApplicationContext {
             }
             window = app.ActiveWindow;
             if (window != null) scrollRow = (int)((dynamic)window).ScrollRow;
-            bool visible = false;
+            bool visible = false; int visibleCount = 0;
             object visibleRange = null, visibleRows = null;
             try {
                 if (window != null) {
                     visibleRange = ((dynamic)window).VisibleRange;
                     visibleRows = ((dynamic)visibleRange).Rows;
-                    int count = (int)((dynamic)visibleRows).Count;
-                    visible = row >= scrollRow && row < scrollRow + count;
+                    visibleCount = (int)((dynamic)visibleRows).Count;
+                    visible = row >= scrollRow && row < scrollRow + visibleCount;
                 }
             } finally { Release(visibleRows); Release(visibleRange); }
             bool target = false;
@@ -170,7 +184,7 @@ internal sealed class Monitor : ApplicationContext {
             string balanceAddress;
             double? balance = ReadBalance(sheet, layout, row, column, out balanceAddress);
             Send(new { kind = "interaction", workbook = full, sheet = name, row = row, column = column,
-                scrollRow = scrollRow, investmentRow = layout.InvestmentRow, target = target,
+                scrollRow = scrollRow, visibleRows = visibleCount, currentRow = layout.CurrentRow, investmentRow = layout.InvestmentRow, target = target,
                 balance = balance, balanceAddress = balanceAddress, foreground = foreground, at = Now() });
         } catch { /* Excel may be busy; stale heartbeats must never trigger a copy. */ }
         finally { Release(window); Release(cell); Release(selection); }

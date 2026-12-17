@@ -32,7 +32,7 @@ test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async(
     const fakeRequire=name=>{
       if(name==='child_process')return {spawn:()=>child};
       if(name==='./filter-dialog')return ()=>({show:async()=> 'open'});
-      if(name==='./bank-automation')return {normalizeAccount:x=>String(x).replace(/[^0-9X]/gi,''),indexAccountPdf:async file=>file===bad?[]:[{accountKey:'1234',documents:[]}]};
+      if(name==='./bank-automation')return {normalizeAccount:x=>String(x).replace(/[^0-9X]/gi,''),indexAccountPdf:async file=>file===bad?[]:(file===b?['61980','1234']:['1234']).map(accountKey=>({accountKey,documents:[]}))};
       if(name==='./pdf-library')return {DEFAULT_PDF_FOLDER:dir,listPdfLibrary:()=>listPdfLibrary(dir),resolveLibraryPdf:name=>resolveLibraryPdf(name,dir)};
       if(name==='./excel-guidance')return require('../excel-guidance');
       if(name==='./workbook-detection')return {containsAccountName:()=>true,hasAccountSheets:async()=>true,workbookAccountKeys:async()=>['1234']};
@@ -58,8 +58,9 @@ test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async(
     const libraryView=await handlers.get('account-viewer-init')({sender:windows[1].webContents});
     assert.equal(libraryView.pdf,a);
     const event={sender:windows[1].webContents};
-    const switched=await handlers.get('account-viewer-select-library-pdf')(event,'02.12.pdf');
+    const switched=await handlers.get('account-viewer-select-library-pdf')(event,'02.12.pdf','1234');
     assert.equal(switched.pdf,b);assert.equal(switched.workbook,'mensal.xlsx');
+    assert.equal(switched.selectedIndex,1);assert.equal(switched.selectedAccountKey,'1234');assert.equal(switched.accountPreserved,true);
     await assert.rejects(handlers.get('account-viewer-select-library-pdf')(event,'invalido.pdf'));
     assert.equal((await handlers.get('account-viewer-init')(event)).pdf,b);
     windows[1].close();
@@ -74,6 +75,10 @@ test('troca PDF mantendo a planilha e reabre a consulta depois de fechar',async(
     const standaloneEvent={sender:windows[3].webContents};
     const standalone=await handlers.get('account-viewer-init')(standaloneEvent);
     assert.equal(standalone.state.status,'standalone');assert.equal(standalone.workbook,'');
+    const independentSwitch=await handlers.get('account-viewer-select-library-pdf')(standaloneEvent,'02.12.pdf','61980');
+    assert.equal(independentSwitch.selectedIndex,0);assert.equal(independentSwitch.selectedAccountKey,'61980');
+    const missing=await handlers.get('account-viewer-select-library-pdf')(standaloneEvent,'01.12.pdf','61980');
+    assert.equal(missing.selectedIndex,0);assert.equal(missing.accountPreserved,false);
     child.stdout.write(JSON.stringify({kind:'books',workbooks:[workbook]})+'\n');
     child.stdout.write(JSON.stringify({status:'active',workbook,sheet:'Conta 123-4'})+'\n');
     await new Promise(r=>setTimeout(r,20));
