@@ -1,6 +1,5 @@
 const fs=require('fs'),path=require('path');
-const {Worker}=require('worker_threads');
-const {workbookXml,decodeXml}=require('./workbook-detection');
+const {sessionMemo,readSessionWorkbook,clearWorkbookCache}=require('./workbook-session-cache');
 const {DEFAULT_ACCOUNT_SHEETS,worksheetAccountKey}=require('./account-order');
 const DEFAULT_FINANCE_FOLDER=String.raw`G:\DICOF\Financeiro 2026`;
 const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
@@ -16,10 +15,9 @@ function accountSequence(names){
   return new Set(keys).size>=2;
 }
 async function sheetNames(file){
-  const xml=await workbookXml(file);
-  return [...xml.matchAll(/<sheet\b[^>]*\bname="([^"]*)"/gi)].map(m=>decodeXml(m[1]));
+  return (await readSessionWorkbook(file,{profile:'finance',metadata:true})).sheetNames;
 }
-async function listFinanceiro(folder=DEFAULT_FINANCE_FOLDER){
+async function scanFinanceiro(folder){
   let entries;
   try{entries=await fs.promises.readdir(folder,{withFileTypes:true});}
   catch(error){return {folder,available:false,files:[],unreadable:0,code:error.code||'UNAVAILABLE'};}
@@ -30,7 +28,10 @@ async function listFinanceiro(folder=DEFAULT_FINANCE_FOLDER){
       const name=candidates[cursor++].name;
       try{
         const names=await sheetNames(path.join(folder,name));
-        if(accountSequence(names))files.push({name,...monthlyName(name),sheetNames:names});
+        if(accountSequence(names)){
+          await sessionMemo(path.join(folder,name),'finance-validated',()=>path.join(folder,name));
+          files.push({name,...monthlyName(name),sheetNames:names});
+        }
       }catch{unreadable++;}
     }
   }
@@ -47,17 +48,16 @@ async function resolveFinanceiro(name,folder=DEFAULT_FINANCE_FOLDER){
     return file;
   }catch{throw new Error('A planilha mensal está indisponível ou não segue a ordem de contas esperada. Atualize a lista.');}
 }
+async function listFinanceiro(folder=DEFAULT_FINANCE_FOLDER,refresh=false){
+  if(refresh)await clearWorkbookCache(folder);
+  return sessionMemo(folder,'finance-list',()=>scanFinanceiro(folder));
+}
 async function previewFinanceiro(name,sheet,folder=DEFAULT_FINANCE_FOLDER){
-  const file=await resolveFinanceiro(name,folder),names=await sheetNames(file);
-  const selected=sheet||names.find(n=>worksheetAccountKey(n));
+  if(typeof name!=='string'||!monthlyName(name))throw new Error('Nome de planilha mensal inválido.');
+  const file=await sessionMemo(path.join(folder,name),'finance-validated',()=>resolveFinanceiro(name,folder));
+  const names=await sheetNames(file),selected=sheet||names.find(n=>worksheetAccountKey(n));
   if(!names.includes(selected))throw new Error('A aba selecionada não existe.');
-  return new Promise((resolve,reject)=>{
-    const workerFile=path.join(__dirname.replace(/app\.asar$/, 'app.asar.unpacked'),'financeiro-reader.js');
-    const worker=new Worker(workerFile,{workerData:{file,sheet:selected,xlsxPath:require.resolve('xlsx')}});
-    const timer=setTimeout(()=>{worker.terminate();reject(new Error('A leitura da planilha excedeu o tempo limite.'));},30000);
-    worker.once('message',message=>{clearTimeout(timer);if(message.error)reject(new Error(message.error));else resolve({sheet:selected,sheetNames:names,rows:message.rows});});
-    worker.once('error',error=>{clearTimeout(timer);reject(error);});
-    worker.once('exit',code=>{clearTimeout(timer);if(code!==0)reject(new Error('A leitura da planilha foi interrompida.'));});
-  });
+  const preview=await readSessionWorkbook(file,{profile:'finance',sheet:selected});
+  return {sheet:selected,sheetNames:names,rows:preview.rows};
 }
 module.exports={DEFAULT_FINANCE_FOLDER,monthlyName,accountSequence,listFinanceiro,resolveFinanceiro,previewFinanceiro};

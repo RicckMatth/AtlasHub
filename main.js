@@ -111,7 +111,7 @@ ipcMain.handle('add-item-to-workspace',(_,payload)=>addItemToWorkspace(payload))
 ipcMain.handle('save-note',(_,note)=>saveNote(note));
 ipcMain.handle('delete-note',(_,id)=>deleteNote(id));
 ipcMain.handle('files',(_,folders)=>filesIn(folders||[]));
-ipcMain.handle('arrecadacao-list',()=>arrecadacaoLibrary.listArrecadacao());
+ipcMain.handle('arrecadacao-list',(_,refresh)=>arrecadacaoLibrary.listArrecadacao(undefined,refresh===true));
 ipcMain.handle('arrecadacao-preview',(_,name,sheet,offset,columns)=>arrecadacaoLibrary.previewArrecadacao(name,sheet,offset,columns));
 ipcMain.handle('arrecadacao-open',async(_,name)=>{
   const file=await arrecadacaoLibrary.resolveArrecadacao(name);
@@ -119,7 +119,7 @@ ipcMain.handle('arrecadacao-open',async(_,name)=>{
   if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
   return true;
 });
-ipcMain.handle('finance-list',()=>financeLibrary.listFinanceiro());
+ipcMain.handle('finance-list',(_,refresh)=>financeLibrary.listFinanceiro(undefined,refresh===true));
 ipcMain.handle('finance-preview',(_,name,sheet)=>financeLibrary.previewFinanceiro(name,sheet));
 ipcMain.handle('finance-open',async(_,name)=>{
   const file=await financeLibrary.resolveFinanceiro(name);
@@ -171,4 +171,4 @@ ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomati
 app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>dailyBank.start());accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
 
-app.on('before-quit',()=>{dailyBank.stop();accountAutomation.stop()});
+app.on('before-quit',()=>{require('./workbook-session-cache').closeWorkbookCache();dailyBank.stop();accountAutomation.stop()});
