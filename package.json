@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.22",
+  "version": "0.3.23",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js tests/daily-offer-state.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -48,7 +48,9 @@
       "arrecadacao-library.js",
       "workbook-session-cache.js",
       "workbook-session-worker.js",
-      "financial-paths.js"
+      "financial-paths.js",
+      "daily-offer-state.js",
+      "daily-offer-preload.js"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"

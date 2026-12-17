@@ -224,7 +224,7 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
     status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,message});
     if(offer&&(enabled||manual)){
       pending=true;
-      try{await onOffer(batch);dismissed.add(batch.fingerprint);}
+      try{const outcome=await onOffer(batch);if(outcome!=='invalidated')dismissed.add(batch.fingerprint);}
       catch{dismissed.add(batch.fingerprint);}
       finally{pending=false;}
     }

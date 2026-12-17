@@ -1,0 +1,47 @@
+const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const {monthName,validDate}=require('./daily-bank-watcher');
+
+function offerPaths(batch){
+  if(!batch?.root||!validDate(batch.date))throw new Error('Lote inválido.');
+  const [,month,day]=batch.date.split('-');
+  return {
+    output:path.join(batch.root,monthName(Number(month)),day+'.'+month+'.pdf'),
+    lock:path.join(batch.root,'.atlas-unificacao-'+batch.date+'.lock')
+  };
+}
+// Check the shared directory again while the offer is visible and before processing.
+async function inspectOffer(batch){
+  let paths;
+  try{paths=offerPaths(batch);}catch{return {state:'unavailable'};}
+  try{
+    const output=await fs.promises.stat(paths.output).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+    if(output?.isFile())return {state:'completed',output:paths.output};
+    for(const item of [...(batch.snapshots||[]),...(batch.extras||[])]){
+      let stat;
+      try{stat=await fs.promises.stat(item.file);}catch(error){
+        if(error.code==='ENOENT')return {state:'changed'};
+        throw error;
+      }
+      if(!stat.isFile()||stat.size!==item.size||stat.mtimeMs!==item.mtimeMs)return {state:'changed'};
+    }
+    if(!(await fs.promises.stat(batch.root)).isDirectory())return {state:'unavailable'};
+    const lock=await fs.promises.stat(paths.lock).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+    return {state:lock?'busy':'ready'};
+  }catch{return {state:'unavailable'};}
+}
+async function acquireOfferLock(batch){
+  const {lock}=offerPaths(batch),token=crypto.randomUUID();
+  let handle;
+  try{handle=await fs.promises.open(lock,'wx');}
+  catch(error){if(error.code==='EEXIST')return null;throw error;}
+  try{await handle.writeFile(JSON.stringify({token,computer:require('os').hostname(),startedAt:new Date().toISOString()}));}
+  catch(error){await handle.close().catch(()=>{});await fs.promises.unlink(lock).catch(()=>{});throw error;}
+  await handle.close();
+  return async()=>{
+    try{
+      const owner=JSON.parse(await fs.promises.readFile(lock,'utf8'));
+      if(owner.token===token)await fs.promises.unlink(lock);
+    }catch{/* The share may have disconnected. Never remove another owner's lock. */}
+  };
+}
+module.exports={offerPaths,inspectOffer,acquireOfferLock};

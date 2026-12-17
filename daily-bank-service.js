@@ -1,7 +1,58 @@
 const fs=require('fs'),path=require('path');
+const {inspectOffer,acquireOfferLock}=require('./daily-offer-state');
 const {DAILY_ROOT,monthName,dayFolder,validDate,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher,fingerprint}=require('./daily-bank-watcher');
 module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,config,saveConfig,getWindow,getDailyRoot,rememberUnified=()=>{}}){
-  const archives=new Map();let offering=false;
+  const archives=new Map();let offering=false,activeOffer=null;
+  function showOffer(batch){
+    return new Promise(resolve=>{
+      const {screen}=require('electron');
+      const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      const width=Math.min(540,area.width),height=Math.min(500,area.height);
+      const popup=new BrowserWindow({width,height,x:area.x+Math.max(0,area.width-width-24),
+        y:area.y+Math.max(0,area.height-height-24),show:false,frame:false,resizable:false,
+        minimizable:false,maximizable:false,alwaysOnTop:true,skipTaskbar:true,
+        backgroundColor:'#edf2ee',webPreferences:{preload:path.join(__dirname,'daily-offer-preload.js'),
+          contextIsolation:true,nodeIntegration:false,sandbox:true}});
+      let settled=false,checking=false,timer;
+      const finish=choice=>{
+        if(settled)return;
+        settled=true;clearInterval(timer);ipcMain.removeListener('daily-offer-action',onAction);
+        if(activeOffer?.popup===popup)activeOffer=null;
+        if(!popup.isDestroyed())popup.close();
+        resolve(choice);
+      };
+      const onAction=(event,choice)=>{
+        if(event.sender!==popup.webContents||!['start','later'].includes(choice))return;
+        finish(choice);
+      };
+      ipcMain.on('daily-offer-action',onAction);
+      activeOffer={popup,cancel:()=>finish('invalidated')};
+      popup.on('closed',()=>finish('later'));
+      popup.once('ready-to-show',()=>{
+        if(settled)return;
+        popup.setAlwaysOnTop(true,'floating');popup.show();popup.moveTop();popup.focus();
+      });
+      const [year,month,day]=batch.date.split('-');
+      const query={date:day+'/'+month+'/'+year,files:String(batch.files.length),pairs:String(batch.pairs),
+        output:day+'.'+month+'.pdf',extras:String(batch.extras?.length||0),unreadable:String(batch.unreadableCount||0)};
+      popup.loadFile(path.join(__dirname,'renderer','daily-offer.html'),{query}).catch(()=>finish('invalidated'));
+      timer=setInterval(async()=>{
+        if(checking||settled)return;
+        checking=true;
+        try{
+          const current=await inspectOffer(batch);
+          if(current.state!=='ready'&&!settled){
+            finish(current.state==='completed'?'completed':'invalidated');
+          }
+        }finally{checking=false;}
+      },3000);
+      timer.unref?.();
+    });
+  }
+  function reportOfferState(state,message){
+    const win=getWindow();
+    if(win&&!win.isDestroyed())win.webContents.send('daily-bank-status',{state,enabled:true,message});
+  }
   function updateConfig(fn){const c=config();fn(c);saveConfig(c);}
   function processed(){return config().dailyBankProcessed||[];}
   function markProcessed(files){
@@ -14,20 +65,40 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     onOffer:async batch=>{
       const win=getWindow();if(!win||win.isDestroyed()||offering)return false;
       offering=true;
+      let release=null;
       try{
-        if(win.isMinimized())win.restore();win.show();win.focus();
-        const [year,month,day]=batch.date.split('-');
-        const answer=await dialog.showMessageBox(win,{type:'question',title:'Extratos diários · Atlas Hub',
-          message:'Novos extratos diários identificados',
-          detail:`${batch.files.length} PDFs · ${batch.pairs} pares · ${batch.extras?.length||0} documento(s) sem par · ${day}/${month}/${year}.\nO Atlas criará a pasta ${day}.${month}.${year} em RASCUNHO, moverá os originais, encaminhará os documentos sem par a BLOQUEIO e salvará ${day}.${month}.pdf na pasta mensal.${batch.unreadableCount?'\nArquivos inacessíveis permanecerão na pasta: '+batch.unreadableCount:''}`,
-          buttons:['Organizar e unificar','Agora não'],defaultId:0,cancelId:1,noLink:true});
-        if(answer.response!==0)return false;
+        const initial=await inspectOffer(batch);
+        if(initial.state!=='ready'){
+          if(initial.state==='busy')reportOfferState('waiting','Outro computador está organizando este lote. Se a trava persistir após a conclusão, confira a pasta compartilhada.');
+          return initial.state==='completed'?'dismissed':'invalidated';
+        }
+        const answer=await showOffer(batch);
+        if(answer==='completed'){
+          reportOfferState('watching','O PDF unificado desta data já existe na pasta compartilhada.');
+          return 'dismissed';
+        }
+        if(answer==='invalidated'){
+          reportOfferState('watching','Aviso encerrado. Os arquivos mudaram ou estão sendo processados em outro computador.');
+          return 'invalidated';
+        }
+        if(answer!=='start')return 'dismissed';
+        release=await acquireOfferLock(batch);
+        if(!release){
+          reportOfferState('waiting','Outro computador está organizando este lote.');
+          return 'invalidated';
+        }
+        // The lock was acquired after the click. Recheck sources and output without treating our own lock as busy.
+        const current=await inspectOffer(batch);
+        if(current.state!=='busy'){
+          reportOfferState('watching','O lote mudou antes da unificação. A pasta será verificada novamente.');
+          return current.state==='completed'?'dismissed':'invalidated';
+        }
         const {runDailyPipeline}=require('./daily-bank-pipeline');
         const emit=state=>{if(!win.isDestroyed())win.webContents.send('daily-bank-pipeline',state);};
         const result=await runDailyPipeline({root:batch.root||DAILY_ROOT,batch,bank,emit,remember:rememberUnified});
         if(!result.error)markProcessed([...batch.snapshots,...(batch.extras||[])]);
-        return !result.error;
-      }finally{offering=false;}
+        return 'dismissed';
+      }finally{if(release)await release();offering=false;}
     }
   });
   async function registerResult(result){
@@ -47,7 +118,7 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
   }
   ipcMain.handle('daily-bank-status',()=>watcher.getStatus());
   ipcMain.handle('daily-bank-check',()=>watcher.retry());
-  ipcMain.handle('daily-bank-enabled',(_,enabled)=>{updateConfig(c=>{c.dailyBankEnabled=Boolean(enabled);});watcher.setEnabled(enabled);return watcher.getStatus();});
+  ipcMain.handle('daily-bank-enabled',(_,enabled)=>{updateConfig(c=>{c.dailyBankEnabled=Boolean(enabled);});if(!enabled)activeOffer?.cancel();watcher.setEnabled(enabled);return watcher.getStatus();});
   ipcMain.handle('daily-bank-archive',async(event,token)=>{
     const batch=archives.get(String(token));if(!batch)throw new Error('A opção de arquivamento expirou.');
     archives.delete(String(token));
@@ -82,5 +153,5 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     const results=await archiveSources(dailyRoot,batch.output,batch.files,destination);
     return {destination,moved:results.filter(x=>x.moved).length,failed:results.filter(x=>!x.moved).map(x=>({name:path.basename(x.file),error:x.error}))};
   });
-  return {registerResult,start(){watcher.setEnabled(config().dailyBankEnabled!==false);watcher.start();},stop(){watcher.stop();}};
+  return {registerResult,start(){watcher.setEnabled(config().dailyBankEnabled!==false);watcher.start();},stop(){activeOffer?.cancel();watcher.stop();}};
 };

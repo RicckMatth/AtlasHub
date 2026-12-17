@@ -1,0 +1,22 @@
+:root{font-family:"Segoe UI",system-ui,sans-serif;color:#17372c;background:#edf2ee;font-size:14px;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;padding:8px;-webkit-user-select:none}
+.panel{background:#fcfdfa;border:1px solid #cbd9d0;border-radius:18px;overflow:hidden;box-shadow:0 9px 24px #20392b26}
+header,footer{display:flex;align-items:center;justify-content:space-between}
+header{padding:16px 22px;border-bottom:1px solid #dfe7e0;-webkit-app-region:drag;background:#f4f8f3}
+.brand{display:flex;align-items:center;gap:11px}.mark{width:37px;height:37px;display:grid;place-items:center;border-radius:11px;background:#215c47;color:white}
+.mark svg{width:23px;height:23px}.brand div{display:grid;gap:2px}.brand small,.label{font-size:10px;font-weight:700;letter-spacing:.12em;color:#517263}
+.brand strong{font-size:15px}.close{font-size:23px;line-height:1;width:30px;height:30px;border:0;background:transparent;color:#52665b;border-radius:8px;-webkit-app-region:no-drag}
+section{padding:20px 22px 12px}.badge{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:20px;background:#dceee3;color:#215c47;font-size:11px;font-weight:650}
+i{width:8px;height:8px;border-radius:50%;background:#389469;display:inline-block;flex:none}
+h1{font-size:25px;letter-spacing:-.035em;line-height:1.15;margin:13px 0 6px;color:#17392d}
+p{margin:0;line-height:1.45;color:#52665b}.intro{font-size:13px}
+.metrics{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;margin:17px 0 12px}
+.metrics div,.destination{border:1px solid #dbe5dd;border-radius:11px;background:#f4f7f2}
+.metrics div{padding:10px 12px;display:grid;gap:3px}.metrics small{color:#52665b;font-size:11px}.metrics strong{font-size:17px}
+.destination{padding:12px 14px;background:#fff}.destination strong{display:block;font-size:16px;margin:3px 0 5px;overflow-wrap:anywhere}
+.destination p{font-size:12px}.destination p+p{margin-top:5px;color:#80551a}
+.live{display:flex;align-items:center;gap:8px;font-size:11px;margin-top:12px;color:#52665b}
+footer{justify-content:flex-end;gap:9px;border-top:1px solid #dfe7e0;padding:12px 22px 15px}
+button{font:inherit;cursor:pointer;font-weight:600}footer button{border-radius:9px;padding:9px 15px;font-size:13px}
+.secondary{background:#fff;color:#354d40;border:1px solid #cad8ce}.primary{background:#215c47;color:white;border:1px solid #215c47}.primary span{margin-left:5px}
+button:hover{filter:brightness(.95)}button:focus-visible{outline:2px solid #28845c;outline-offset:2px}button:disabled{opacity:.7}
