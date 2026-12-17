@@ -101,3 +101,18 @@ A aba **Financeiro** consulta `G:\DICOF\Financeiro 2026` e exibe arquivos XLSX o
 Os cartões mostram prévias locais. Selecione um cartão para consultar as abas em modo somente leitura ou use **Abrir no Excel** para editar com o aplicativo associado ao arquivo no Windows. A prévia mostra até 24 linhas e 12 colunas de cada aba. Macros não são executadas na prévia.
 
 Na aba **PDF’s**, os documentos abrem mesmo sem Excel. Extratos com pares identificados podem se vincular a uma planilha de contas aberta posteriormente. O botão **Unificar PDFs** inicia a rotina de unificação. Explorador e Áreas de trabalho ficam temporariamente indisponíveis na navegação.
+
+### Extratos diários
+
+Com o Atlas Hub aberto e a unidade G: acessível, o monitor verifica a raiz de
+`G:\\DICOF\\Financeiro 2026\\04 - EXTRATOS - DIÁRIOS` a cada 15 segundos.
+A oferta aparece após os arquivos permanecerem estáveis por 60 segundos e
+formarem pares identificáveis de conta corrente e aplicação. A data vem do
+período do extrato corrente. Períodos com datas diferentes exigem conferência.
+
+Ao confirmar **Organizar e unificar**, o Atlas cria a pasta do dia em
+`MM - MÊS\\RASCUNHO\\DD.MM.AAAA`, move e verifica os originais, unifica na
+ordem padrão e salva `DD.MM.pdf` na pasta mensal. O painel mostra as etapas e
+o resumo. Arquivos de destino existentes não são sobrescritos. Se houver falha
+após a movimentação, os originais permanecem na pasta indicada para conferência
+e eventual unificação manual. O monitor pode ser desativado na aba Extratos diarios.

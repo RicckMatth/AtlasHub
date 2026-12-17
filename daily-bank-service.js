@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path');
 const {DAILY_ROOT,monthName,dayFolder,validDate,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher,fingerprint}=require('./daily-bank-watcher');
-module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,config,saveConfig,getWindow}){
+module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,config,saveConfig,getWindow,rememberUnified=()=>{}}){
   const archives=new Map();let offering=false;
   function updateConfig(fn){const c=config();fn(c);saveConfig(c);}
   function processed(){return config().dailyBankProcessed||[];}
@@ -16,23 +16,17 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
       offering=true;
       try{
         if(win.isMinimized())win.restore();win.show();win.focus();
-        const answer=await dialog.showMessageBox(win,{type:'question',title:'Extratos diários · Atlas Hub',
-          message:'Novos extratos prontos para unificação',
-          detail:`${batch.pairs} par(es) identificados para ${batch.date.split('-').reverse().join('/')}.\nDeseja escolher onde salvar o PDF unificado?`,
-          buttons:['Unificar agora','Mais tarde'],defaultId:0,cancelId:1,noLink:true});
-        if(answer.response!==0)return false;
         const [year,month,day]=batch.date.split('-');
-        const monthFolder=path.join(DAILY_ROOT,monthName(Number(month)));
-        let base=DAILY_ROOT;try{if((await fs.promises.stat(monthFolder)).isDirectory())base=monthFolder;}catch{}
-        const save=await dialog.showSaveDialog(win,{title:'Salvar PDF unificado na pasta do mês',
-          defaultPath:path.join(base,`${day}.${month}.pdf`),filters:[{name:'PDF',extensions:['pdf']}]});
-        if(save.canceled||!save.filePath)return false;
-        let output=save.filePath;if(!/\.pdf$/i.test(output))output+='.pdf';
-        if(!archiveRootForOutput(DAILY_ROOT,output)){
-          await dialog.showMessageBox(win,{type:'warning',title:'Destino do PDF',message:'Escolha uma pasta mensal dentro de EXTRATOS - DIÁRIOS.',buttons:['Entendi']});return false;
-        }
-        win.webContents.send('daily-bank-start',{files:batch.files,output,date:batch.date});
-        return true;
+        const answer=await dialog.showMessageBox(win,{type:'question',title:'Extratos diários · Atlas Hub',
+          message:'Novos extratos diários identificados',
+          detail:`${batch.files.length} PDFs · ${batch.pairs} pares · ${day}/${month}/${year}.\nO Atlas criará a pasta ${day}.${month}.${year} em RASCUNHO, moverá os originais e salvará ${day}.${month}.pdf na pasta mensal.`,
+          buttons:['Organizar e unificar','Agora não'],defaultId:0,cancelId:1,noLink:true});
+        if(answer.response!==0)return false;
+        const {runDailyPipeline}=require('./daily-bank-pipeline');
+        const emit=state=>{if(!win.isDestroyed())win.webContents.send('daily-bank-pipeline',state);};
+        const result=await runDailyPipeline({root:DAILY_ROOT,batch,bank,emit,remember:rememberUnified});
+        if(!result.error)markProcessed(batch.snapshots);
+        return !result.error;
       }finally{offering=false;}
     }
   });

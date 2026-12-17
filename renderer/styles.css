@@ -195,3 +195,29 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #arrec-cards[hidden],#arrec-status[hidden],#arrec-preview[hidden]{display:none!important}
 .arrec-pagination{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .arrec-pagination button:disabled{opacity:.45;cursor:default}
+
+.daily-run-backdrop[hidden],.daily-run-card [hidden]{display:none!important}
+.daily-run-backdrop{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(20,38,29,.42);backdrop-filter:blur(4px);padding:18px}
+.daily-run-card{width:min(520px,100%);max-height:90vh;overflow:auto;background:#fff;color:#21382c;border:1px solid #d9e6dd;border-radius:20px;padding:26px;box-shadow:0 22px 70px #17372438;outline:none;animation:daily-enter .25s ease-out}
+.daily-run-top{display:flex;align-items:center;gap:14px}
+.daily-run-top h2{margin:4px 0 0;font-size:23px}
+.daily-run-icon{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#e0f0e6;color:#236543;font-size:25px;font-weight:700}
+#dailyRunMessage{color:#52665a;line-height:1.5;margin:18px 0 12px;overflow-wrap:anywhere}
+.daily-run-track{height:5px;border-radius:6px;background:#e2eee6;overflow:hidden}
+.daily-run-track i{display:block;width:35%;height:100%;background:#258052;border-radius:6px;animation:daily-progress 1.4s ease-in-out infinite}
+.daily-run-steps{padding:0;margin:19px 0;list-style:none;display:grid;gap:9px}
+.daily-run-steps li{display:flex;align-items:center;gap:10px;color:#758278;font-size:14px}
+.daily-run-steps li:before{content:'';width:18px;height:18px;flex:none;border:1px solid #c6d5ca;border-radius:50%;box-sizing:border-box}
+.daily-run-steps li.current{color:#205d3c;font-weight:650}
+.daily-run-steps li.current:before{border:2px solid #258052;box-shadow:inset 0 0 0 3px white;background:#258052}
+.daily-run-steps li.done{color:#276641}
+.daily-run-steps li.done:before{content:'✓';background:#e1f1e6;border:0;text-align:center;font-size:13px;line-height:18px}
+.daily-run-report{display:grid;gap:11px;background:#f1f7f2;border-radius:12px;padding:15px}
+.daily-run-report div{display:grid;gap:3px;overflow-wrap:anywhere}
+.daily-run-report small{color:#52665a}
+.daily-run-report strong{font-size:13px;font-weight:600}
+.daily-run-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.is-failed .daily-run-icon{background:#fff0d5;color:#875500}
+@keyframes daily-progress{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
+@keyframes daily-enter{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.daily-run-card,.daily-run-track i{animation:none}.daily-run-track i{width:100%}}

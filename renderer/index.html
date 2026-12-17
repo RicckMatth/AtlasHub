@@ -141,8 +141,24 @@
   <div class="context-backdrop" id="contextBackdrop" hidden><aside class="context-drawer" aria-label="Ações do item"><header><div><span class="eyebrow">AÇÕES DO ITEM</span><h2 id="contextTitle">Pasta selecionada</h2><small id="contextPath"></small></div><button class="icon-button" id="closeContext" aria-label="Fechar">×</button></header><div id="contextSelectionHint" class="drawer-hint"></div><div class="context-actions"><button data-context-action="categorize"><span>◉</span><span><b>Categorizar</b><small>Adicionar uma etiqueta privada no Atlas</small></span></button><button data-context-action="automate"><span>⌘</span><span><b>Automatizar</b><small>Criar uma rotina usando este local</small></span></button><button data-context-action="clone"><span>⧉</span><span><b>Clonar</b><small>Criar uma cópia de trabalho isolada</small></span></button><button data-context-action="backup"><span>↧</span><span><b>Backup local</b><small>Guardar uma cópia dentro do Atlas Hub</small></span></button><button data-context-action="workspace"><span>▦</span><span><b>Incluir em área de trabalho</b><small>Reunir os itens selecionados</small></span></button><button data-context-action="note"><span>✎</span><span><b>Incluir nota de modificação</b><small>Registrar contexto sem alterar a origem</small></span></button></div><div class="drawer-safety">Categorias e notas ficam no perfil do Atlas. Clones e backups são cópias locais separadas.</div></aside></div>
   <div class="modal-backdrop" id="workspaceItemModal" hidden><form class="modal-card" id="workspaceItemForm"><div class="modal-header"><div><span class="eyebrow">ÁREA DE TRABALHO</span><h2>Incluir seleção</h2></div><button type="button" class="icon-button" data-close-modal="workspaceItemModal">×</button></div><p id="workspaceItemSummary" class="modal-copy"></p><label class="field-label">Escolha a área<select id="workspaceTarget"></select></label><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal="workspaceItemModal">Cancelar</button><button class="button button-primary" type="submit">Incluir itens</button></div></form></div>
   <div class="modal-backdrop" id="noteModal" hidden><form class="modal-card note-modal-card" id="noteForm"><div class="modal-header"><div><span class="eyebrow">ANOTAÇÃO PESSOAL</span><h2 id="noteModalTitle">Nova nota</h2></div><button type="button" class="icon-button" data-close-modal="noteModal">×</button></div><label class="field-label">Título<input id="noteTitle" maxlength="90" required placeholder="Ex.: Conferir planilha de receitas"></label><label class="field-label">Nota<textarea id="noteText" rows="5" required maxlength="1400" placeholder="Escreva o que precisa lembrar…"></textarea></label><div class="workspace-form-grid"><label class="field-label">Prioridade<select id="notePriority"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option><option value="baixa">Baixa</option></select></label><label class="field-label">Notificar em<input id="noteNotifyAt" type="datetime-local"></label></div><div class="modal-actions"><button type="button" class="button button-secondary" data-close-modal="noteModal">Cancelar</button><button class="button button-primary" type="submit">Salvar nota</button></div></form></div>
+  <div class="daily-run-backdrop" id="dailyRun" hidden>
+    <section class="daily-run-card" role="dialog" aria-modal="true" aria-labelledby="dailyRunTitle">
+      <div class="daily-run-top"><span class="daily-run-icon" id="dailyRunIcon">⇄</span><div><span class="eyebrow">EXTRATOS DIÁRIOS</span><h2 id="dailyRunTitle">Organizando extratos</h2></div></div>
+      <p id="dailyRunMessage" role="status" aria-live="polite"></p>
+      <div class="daily-run-track" id="dailyRunTrack"><i></i></div>
+      <ol class="daily-run-steps" id="dailyRunSteps">
+        <li data-stage="prepare">Conferir arquivos e destinos</li>
+        <li data-stage="move">Mover e verificar originais</li>
+        <li data-stage="analyze">Identificar pares de contas</li>
+        <li data-stage="merge">Gerar PDF unificado</li>
+      </ol>
+      <div class="daily-run-report" id="dailyRunReport" hidden></div>
+      <div class="daily-run-actions" id="dailyRunActions" hidden><button class="button button-secondary" id="dailyRunClose">Fechar</button><button class="button button-primary" id="dailyRunOpen" hidden>Abrir PDF</button></div>
+    </section>
+  </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>
   <script src="hub.js"></script>
+  <script src="daily-run.js"></script>
 </body>
 </html>

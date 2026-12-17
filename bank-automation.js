@@ -145,7 +145,7 @@ function existingForDate(sheet, date) {
   }
   return found;
 }
-async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, outputPath}, validatePath) {
+async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, outputPath, exclusiveOutput=false}, validatePath) {
   if(!['merge','basic','advanced'].includes(mode))throw new Error('Escolha uma etapa válida da automação.');
   const needsWorkbook=mode!=='merge';
   const usesWorkbook=needsWorkbook||Boolean(workbookPath);
@@ -235,7 +235,7 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const targetPath=needsWorkbook?workbookPath:selectedOutput;
   const orderingIssues=(ordering?.issues||[]).map(issue=>!usesWorkbook?{...issue,problems:issue.problems.map(p=>p.replace('Conta não encontrada nas abas da planilha mãe.','Conta fora da ordem padrão. Selecione outra ordem por planilha para incluí-la.'))}:issue);
   const sourceStats=mode==='merge'?pdfPaths.map(file=>{const stat=fs.statSync(file);return {file,size:stat.size,mtimeMs:stat.mtimeMs};}):[];
-  const session={id:sessionId,sourceStats,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
+  const session={id:sessionId,sourceStats,exclusiveOutput,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
   sessions.set(sessionId,session);
   const mergeIssues=mode==='merge'?[...sheets.filter(s=>s.mergeProblems.length).map(s=>({accountKey:s.accountKey,agencyKey:s.agencyKey,files:s.files,problems:s.mergeProblems})),...session.orderingIssues]:[];
   return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
@@ -299,9 +299,9 @@ async function finalizeDailyBatch(sessionId) {
       let stat;try{stat=fs.statSync(snapshot.file)}catch{throw new Error('Um PDF de origem não está mais disponível. Analise o lote novamente.');}
       if(stat.size!==snapshot.size||stat.mtimeMs!==snapshot.mtimeMs)throw new Error('Um PDF de origem mudou durante a análise. Analise o lote novamente.');
     }
-    const temporary=`${output}.partial`,backup=fs.existsSync(output)?`${output}.atlas-backup-${Date.now()}`:'';
+    const temporary=session.exclusiveOutput?`${output}.partial-${require('crypto').randomUUID()}`:`${output}.partial`,backup=fs.existsSync(output)?`${output}.atlas-backup-${Date.now()}`:'';
     const previewPairs=[];
-    try{const {PDFDocument}=require('pdf-lib'),merged=await PDFDocument.create();for(const item of session.sheets){if(session.approved.get(item.id)!=='confirm')continue;const pair={accountKey:item.accountKey,agencyKey:item.agencyKey,documents:[]};for(const source of item.sourcePaths){const sourceDoc=await PDFDocument.load(fs.readFileSync(source));const startPage=merged.getPageCount()+1;const copied=await merged.copyPages(sourceDoc,sourceDoc.getPageIndices());copied.forEach(page=>merged.addPage(page));pair.documents.push({name:path.basename(source),startPage,pageCount:copied.length});}previewPairs.push(pair);}fs.writeFileSync(temporary,Buffer.from(await merged.save()));if(backup)fs.renameSync(output,backup);try{fs.renameSync(temporary,output);if(backup)fs.rmSync(backup,{force:true})}catch(error){if(backup&&fs.existsSync(backup)&&!fs.existsSync(output))fs.renameSync(backup,output);throw error;}}
+    try{const {PDFDocument}=require('pdf-lib'),merged=await PDFDocument.create();for(const item of session.sheets){if(session.approved.get(item.id)!=='confirm')continue;const pair={accountKey:item.accountKey,agencyKey:item.agencyKey,documents:[]};for(const source of item.sourcePaths){const sourceDoc=await PDFDocument.load(fs.readFileSync(source));const startPage=merged.getPageCount()+1;const copied=await merged.copyPages(sourceDoc,sourceDoc.getPageIndices());copied.forEach(page=>merged.addPage(page));pair.documents.push({name:path.basename(source),startPage,pageCount:copied.length});}previewPairs.push(pair);}fs.writeFileSync(temporary,Buffer.from(await merged.save()));if(session.exclusiveOutput){fs.copyFileSync(temporary,output,fs.constants.COPYFILE_EXCL);try{fs.unlinkSync(temporary)}catch{}}else{if(backup)fs.renameSync(output,backup);try{fs.renameSync(temporary,output);if(backup)fs.rmSync(backup,{force:true})}catch(error){if(backup&&fs.existsSync(backup)&&!fs.existsSync(output))fs.renameSync(backup,output);throw error;}}}
     catch(error){try{if(fs.existsSync(temporary))fs.unlinkSync(temporary)}catch{}throw new Error(`Não foi possível criar o PDF unificado: ${error.message}`);}
     sessions.delete(sessionId);return {mode:session.mode,path:'',mergedPdf:output,orderingWorkbook:session.orderingWorkbook,accepted,skipped,previewPairs,date:session.date,sourcePaths:included};
   }
@@ -343,7 +343,9 @@ async function inspectDailySource(file){
   if(types.size!==1||new Set(kinds.map(item=>item.key)).size!==1)return null;
   const first=kinds[0];
   const periodLine=pages.join('\n').split('\n').find(line=>/Per[ií]odo\s+do\s+extrato/i.test(line))||'';
-  return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date:dateFromText(periodLine)};
+  const periodDates=[...periodLine.matchAll(/(\d{2})\s*\/\s*(\d{2})\s*\/\s*(\d{4})/g)].map(m=>`${m[3]}-${m[2]}-${m[1]}`);
+  const date=periodDates.length&&new Set(periodDates).size===1?periodDates[0]:'';
+  return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date};
 }
 async function inspectPdfCandidate(file){
   const pdfjs=await pdfModule();

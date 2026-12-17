@@ -31,7 +31,7 @@ function buildBatch(files){
     const a=group.corrente[0].agencyKey,b=group.aplicação[0].agencyKey;
     if(a&&b&&a!==b)return null;
   }
-  return {date,files:files.map(f=>f.file),fingerprint:fingerprint(files),pairs:groups.size};
+  return {date,files:files.map(f=>f.file),snapshots:files.map(({file,size,mtimeMs})=>({file,size,mtimeMs})),fingerprint:fingerprint(files),pairs:groups.size};
 }
 function inside(root,target){
   const rel=path.relative(path.resolve(root),path.resolve(target));
@@ -62,13 +62,14 @@ async function digest(file){
   for await(const chunk of fs.createReadStream(file))hash.update(chunk);
   return hash.digest('hex');
 }
-async function archiveSources(root,output,sources,destination){
+async function archiveSources(root,output,sources,destination,onProgress=()=>{}){
   const archiveRoot=archiveRootForOutput(root,output);
   if(!archiveRoot||!sources.length)throw new Error('O destino precisa estar na pasta mensal de extratos.');
   const realArchive=await secureDirectory(root,archiveRoot),realDest=await secureDirectory(root,destination);
   if(path.dirname(realDest)!==realArchive)throw new Error('Escolha uma pasta de dia dentro de RASCUNHO.');
-  const outputReal=await fs.promises.realpath(output),results=[];
+  const outputReal=await fs.promises.realpath(output).catch(()=>path.resolve(output)),results=[];
   for(const item of sources){
+    onProgress(results.length,sources.length);
     const file=typeof item==='string'?item:item.file;
     let target='';
     try{
@@ -88,7 +89,7 @@ async function archiveSources(root,output,sources,destination){
   }
   return results;
 }
-function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),quietMs=60000,intervalMs=30000}){
+function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),quietMs=60000,intervalMs=15000}){
   const cache=new Map(),dismissed=new Set();let timer=null,running=false,enabled=true,lastStatus={state:'starting'},pending=false;
   function status(value){lastStatus={...value,enabled};onStatus(lastStatus);}
   async function scan({manual=false}={}){
@@ -96,7 +97,7 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
     if(!enabled&&!manual)return lastStatus;
     running=true;
     try{
-      const current=now(),month=monthName(current.getMonth()+1),folders=[root,path.join(root,month)];
+      const current=now(),folders=[root];
       const candidates=[],seen=new Set();let rootAvailable=false,unstable=false;
       for(const folder of folders){
         let entries;try{entries=await fs.promises.readdir(folder,{withFileTypes:true});if(folder===root)rootAvailable=true;}catch{continue;}
@@ -110,6 +111,7 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
             if(current.getTime()-saved.since<quietMs){unstable=true;continue;}
             if(saved.info===undefined){try{saved.info=await inspect(file);}catch{unstable=true;continue;}}
             if(saved.info)candidates.push({...saved.info,file,size:stat.size,mtimeMs:stat.mtimeMs,folder});
+            else unstable=true;
           }catch{}
         }
       }
