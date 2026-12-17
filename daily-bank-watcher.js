@@ -33,6 +33,7 @@ function buildBatch(files){
   }
   return {date,files:files.map(f=>f.file),snapshots:files.map(({file,size,mtimeMs})=>({file,size,mtimeMs})),fingerprint:fingerprint(files),pairs:groups.size};
 }
+function samePath(a,b){return path.relative(path.resolve(a),path.resolve(b))==='';}
 function inside(root,target){
   const rel=path.relative(path.resolve(root),path.resolve(target));
   return rel!==''&&rel!=='..'&&!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel);
@@ -53,7 +54,7 @@ function archiveRootForOutput(root,output){
 }
 async function secureDirectory(root,dir){
   const realRoot=await fs.promises.realpath(root),real=await fs.promises.realpath(dir);
-  if(real!==realRoot&&!inside(realRoot,real))throw new Error('A pasta está fora do diretório de extratos.');
+  if(!samePath(real,realRoot)&&!inside(realRoot,real))throw new Error('A pasta está fora do diretório de extratos.');
   if(!(await fs.promises.stat(real)).isDirectory())throw new Error('Selecione uma pasta.');
   return real;
 }
@@ -66,7 +67,7 @@ async function archiveSources(root,output,sources,destination,onProgress=()=>{})
   const archiveRoot=archiveRootForOutput(root,output);
   if(!archiveRoot||!sources.length)throw new Error('O destino precisa estar na pasta mensal de extratos.');
   const realArchive=await secureDirectory(root,archiveRoot),realDest=await secureDirectory(root,destination);
-  if(path.dirname(realDest)!==realArchive)throw new Error('Escolha uma pasta de dia dentro de RASCUNHO.');
+  if(!samePath(path.dirname(realDest),realArchive))throw new Error('Escolha uma pasta de dia dentro de RASCUNHO.');
   const outputReal=await fs.promises.realpath(output).catch(()=>path.resolve(output)),results=[];
   for(const item of sources){
     onProgress(results.length,sources.length);
@@ -74,7 +75,7 @@ async function archiveSources(root,output,sources,destination,onProgress=()=>{})
     let target='';
     try{
       const real=await fs.promises.realpath(file);
-      if(!isIncomingSource(await fs.promises.realpath(root),real)||real===outputReal)throw new Error('Origem não permitida.');
+      if(!isIncomingSource(await fs.promises.realpath(root),real)||samePath(real,outputReal))throw new Error('Origem não permitida.');
       const before=await fs.promises.stat(real);
       if(typeof item!=='string'&&(before.size!==item.size||before.mtimeMs!==item.mtimeMs))throw new Error('O arquivo mudou após a unificação.');
       target=path.join(realDest,path.basename(real));
@@ -135,4 +136,4 @@ function createDailyWatcher({root=DAILY_ROOT,inspect,onOffer,onStatus=()=>{},pro
     stop(){if(timer)clearInterval(timer);timer=null;},
     retry(){dismissed.clear();return scan({manual:true});}};
 }
-module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,fingerprint,buildBatch,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher};
+module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,fingerprint,buildBatch,samePath,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher};

@@ -1,6 +1,6 @@
 // Daily workflow. Only files identified by the local monitor can enter this pipeline.
 const fs=require('fs'),path=require('path');
-const {monthName,dayFolder,validDate,inside,archiveSources}=require('./daily-bank-watcher');
+const {monthName,dayFolder,validDate,samePath,archiveSources}=require('./daily-bank-watcher');
 
 async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
   const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length};
@@ -19,21 +19,21 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
     progress('prepare','Conferindo a data, os arquivos e o destino…');
     await fs.promises.mkdir(monthDir,{recursive:true});
     const realMonth=await fs.promises.realpath(monthDir);
-    if(path.dirname(realMonth)!==realRoot)throw new Error('A pasta mensal está fora do diretório de extratos.');
+    if(!samePath(path.dirname(realMonth),realRoot))throw new Error('A pasta mensal está fora do diretório de extratos.');
     const draft=path.join(realMonth,'RASCUNHO');
     await fs.promises.mkdir(draft,{recursive:true});
-    if(path.dirname(await fs.promises.realpath(draft))!==realMonth)throw new Error('RASCUNHO está fora da pasta mensal.');
+    if(!samePath(path.dirname(await fs.promises.realpath(draft)),realMonth))throw new Error('RASCUNHO está fora da pasta mensal.');
     const dest=path.join(draft,dayFolder(batch.date));
     await fs.promises.mkdir(dest,{recursive:true});
     const realDest=await fs.promises.realpath(dest);
-    if(path.dirname(realDest)!==await fs.promises.realpath(draft))throw new Error('A pasta do dia está fora de RASCUNHO.');
+    if(!samePath(path.dirname(realDest),await fs.promises.realpath(draft)))throw new Error('A pasta do dia está fora de RASCUNHO.');
     try{await fs.promises.access(report.output);throw new Error('Já existe um PDF unificado para esta data. Nenhum arquivo foi movido.');}
     catch(error){if(error.code!=='ENOENT')throw error;}
     if((await fs.promises.readdir(realDest)).some(name=>/\.pdf$/i.test(name)))throw new Error('A pasta do dia já contém PDFs. Confira os originais existentes antes de continuar.');
     const names=new Set();
     for(const item of batch.snapshots){
       const real=await fs.promises.realpath(item.file),stat=await fs.promises.stat(real);
-      if(path.dirname(real)!==realRoot||!stat.isFile()||stat.size!==item.size||stat.mtimeMs!==item.mtimeMs)
+      if(!samePath(path.dirname(real),realRoot)||!stat.isFile()||stat.size!==item.size||stat.mtimeMs!==item.mtimeMs)
         throw new Error('Um original mudou ou está fora da pasta monitorada. Aguarde uma nova detecção.');
       const name=path.basename(real).toLowerCase();
       if(names.has(name))throw new Error('Há nomes de arquivos repetidos no lote.');
@@ -42,7 +42,7 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
       catch(error){if(error.code!=='ENOENT')throw error;}
     }
     progress('move','Movendo e verificando os PDFs originais…');
-    const moves=await archiveSources(root,report.output,batch.snapshots,realDest,(done,total)=>progress('move','Movendo e verificando os PDFs originais…',{done,total}));
+    const moves=await archiveSources(realRoot,report.output,batch.snapshots,realDest,(done,total)=>progress('move','Movendo e verificando os PDFs originais…',{done,total}));
     report.moved=moves.filter(x=>x.moved).length;
     if(report.moved!==moves.length){
       const failures=moves.filter(x=>!x.moved).map(x=>path.basename(x.file)+': '+x.error).join('; ');
