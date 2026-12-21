@@ -92,8 +92,8 @@ test('arquiva originais do lote já unificado em RASCUNHO pela data e marca past
   try{
     const result=await archiveUnifiedSources({root,output,date:'2026-12-18',sourcePaths:originals});
     assert.equal(result.moved,2);assert.deepEqual(result.failed,[]);
-    assert.equal(result.destination,path.join(month,'RASCUNHO','18.12.2026'));
-    assert.deepEqual(result.emptyFolders,[source]);
+    assert.equal(result.destination,await fs.promises.realpath(path.join(month,'RASCUNHO','18.12.2026')));
+    assert.deepEqual(result.emptyFolders,[await fs.promises.realpath(source)]);
     assert.equal(fs.readdirSync(source).length,0);
     assert.deepEqual(fs.readdirSync(result.destination).sort(),['corrente.pdf','investimento.pdf']);
     assert.equal(fs.readFileSync(output,'utf8'),'unificado');

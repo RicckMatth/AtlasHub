@@ -19,13 +19,14 @@ test('unificação manual arquiva automaticamente e só apaga pastas vazias apó
     saveConfig:()=>{},getWindow:()=>null,getDailyRoot:async()=>root
   });
   try{
+    const realSource=await fs.promises.realpath(source);
     const result=await service.registerResult({mergedPdf:output,date:'2026-12-18',sourcePaths:files});
     assert.equal(result.archive.moved,2);assert.deepEqual(result.archive.failed,[]);
-    assert.equal(result.archive.destination,path.join(month,'RASCUNHO','18.12.2026'));
+    assert.equal(result.archive.destination,await fs.promises.realpath(path.join(month,'RASCUNHO','18.12.2026')));
     assert.ok(result.archive.cleanupToken);
     assert.equal(fs.existsSync(files[0]),false);
     const review=await handlers.get('daily-bank-delete-empty-folders')({sender:{}},result.archive.cleanupToken);
-    assert.deepEqual(review.deleted,[source]);assert.equal(fs.existsSync(source),false);
+    assert.deepEqual(review.deleted,[realSource]);assert.equal(fs.existsSync(source),false);
   }finally{service.stop();fs.rmSync(parent,{recursive:true,force:true});}
 });
 test('não remove uma pasta que recebeu conteúdo após a solicitação',async()=>{
