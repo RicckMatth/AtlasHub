@@ -55,6 +55,32 @@ test('falha na unificação mantém os originais na pasta informada',async()=>{
     assert.equal(fs.readdirSync(result.sourceFolder).length,2);
   }finally{f.clean();}
 });
+test('unifica corrente sem investimento, sozinha ou junto de um par',async()=>{
+  for(const mixed of [false,true]){
+    const f=await fixture();
+    try{
+      let files=[f.files[0]];
+      if(mixed){
+        const doc=await PDFDocument.create(),page=doc.addPage();
+        ['Extrato de Conta Corrente','Agencia 3793-1','Conta corrente 5262-0','Periodo do extrato de 16/12/2026 ate 16/12/2026']
+          .forEach((line,i)=>page.drawText(line,{x:40,y:750-i*25}));
+        const file=path.join(f.root,'outra-corrente.pdf');fs.writeFileSync(file,await doc.save());
+        const stat=fs.statSync(file);files=[...f.files,{...await bank.inspectDailySource(file),file,size:stat.size,mtimeMs:stat.mtimeMs}];
+      }
+      const batch=buildBatch(files,{allowCurrentOnly:true});
+      assert.equal(batch.currentOnly,1);assert.equal(batch.pairs,mixed?1:0);
+      const result=await runDailyPipeline({root:f.root,batch,bank});
+      assert.equal(result.error,undefined);assert.equal(result.currentOnly,1);assert.equal(result.pairs,mixed?1:0);
+      const output=await PDFDocument.load(fs.readFileSync(result.output));
+      assert.equal(output.getPageCount(),mixed?3:1);
+      const indexed=await bank.indexAccountPdf(result.output);
+      assert.equal(indexed.length,mixed?2:1);
+      assert.equal(indexed.find(x=>x.accountKey===(mixed?'52620':'61980')).documents.length,1);
+      if(mixed)assert.equal(indexed.find(x=>x.accountKey==='61980').documents.length,2);
+      assert.ok(fs.existsSync(result.output));
+    }finally{f.clean();}
+  }
+});
 test('período corrente com datas diferentes não define data diária',async()=>{
   const f=await fixture();
   try{

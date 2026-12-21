@@ -113,7 +113,7 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
   }
   async function run(token,emit=()=>{}){
     const p=plans.get(token);if(!p||Date.now()-p.created>15*60*1000)throw new Error('Prévia expirada. Selecione o PDF novamente.');
-    if(!['pendente','parcial'].includes(p.analysis.status)||!p.analysis.writes.length)throw new Error('Este lote não está disponível para preenchimento.');
+    if(!(['pendente','parcial'].includes(p.analysis.status)&&p.analysis.writes.length||p.analysis.status==='conferir'))throw new Error('Este lote não está disponível para preenchimento.');
     const key=path.resolve(p.book).toLowerCase();
     if(running.has(key))throw new Error('Esta planilha já está sendo preenchida.');
     running.add(key);plans.delete(token);

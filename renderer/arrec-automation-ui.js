@@ -2,7 +2,7 @@
   const api=window.arrecAutomation,$=id=>document.getElementById(id);
   if(!api||!$('arrec-dialog'))return;
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-  const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
+  const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
   let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false;
   const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const say=s=>{$('arrec-message').textContent=s;};
@@ -42,10 +42,10 @@
       state=s;const selectBook=$('arrec-book');selectBook.replaceChildren(new Option('Selecione a planilha',''));
       s.books.forEach(b=>selectBook.add(new Option(b,b)));selectBook.value=s.selectedBook||'';
       $('arrec-folders').textContent='Planilhas: '+s.folders.books+'  |  PDFs: '+s.folders.pdfs;
-      const pending=s.pdfs.filter(p=>['pendente','parcial'].includes(p.status)).length;
+      const pending=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status)).length;
       $('arrec-list-status').textContent=!s.pdfsAvailable?'Pasta de PDFs indisponível.':s.pdfs.length+' documento(s) · '+pending+' pendente(s).';
       drawFiles();say(s.bookError||(!s.booksAvailable?'Pasta de planilhas indisponível.':s.selectedBook?'Selecione um PDF.':'Selecione a planilha mensal.'));
-      const candidates=s.pdfs.filter(p=>['pendente','parcial'].includes(p.status));
+      const candidates=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status));
       if(s.selectedBook&&candidates.length===1)await select(candidates[0].name);
     }catch(e){if(id===generation){say(e.message);$('arrec-list-status').textContent='Falha ao consultar as pastas.';}}
   }
@@ -63,13 +63,15 @@
     for(const t of plan.totals){
       const line=document.createElement('div');line.className='arrec-total';line.dataset.address=t.address;
       const label=document.createElement('span');label.textContent=t.label+' · '+t.address;
-      const val=document.createElement('span');val.textContent='PDF '+money(t.expected)+' | Planilha '+money(t.current);
+      const val=document.createElement('span');val.textContent='PDF '+money(t.expected)+' | Soma prevista '+money(t.planned)+' | Célula '+money(t.current);
       if(t.current===t.expected){val.textContent+=' =';val.className='arrec-good';}
+      else if(plan.status==='divergente'){val.textContent+=' · conferir total';val.className='arrec-bad';}
       line.append(label,val);totals.append(line);
     }
-    const enabled=['pendente','parcial'].includes(plan.status)&&plan.writes.length>0;
+    const enabled=(['pendente','parcial'].includes(plan.status)&&plan.writes.length>0)||plan.status==='conferir';
+    $('arrec-run').textContent=plan.status==='conferir'?'Conferir totais no Excel':'Preencher planilha';
     $('arrec-run').disabled=!enabled;$('arrec-progress').max=Math.max(1,plan.writes.length);$('arrec-progress').value=0;
-    say(plan.status==='divergente'?'Há valores divergentes. Nenhuma célula será alterada.':plan.status==='preenchido'?'Demonstrativos já preenchidos.':'Prévia pronta. GR e totais serão preservados.');
+    say(plan.status==='divergente'?'Há valores ou totais divergentes. Confira as células indicadas antes de preencher.':plan.status==='preenchido'?'Demonstrativos e totais conferidos.':'Prévia pronta. Os totais serão conferidos após o recálculo. GR e fórmulas serão preservados.');
   }
   async function select(name){
     if(run||!state)return;
@@ -110,11 +112,15 @@
     }
     if(e.stage==='total'){
       const line=[...$('arrec-totals').children].find(r=>r.dataset.address===e.address);
-      if(line){line.lastChild.textContent+=' ✓ Conferido';line.lastChild.className='arrec-good';}
+      if(line){
+        const total=plan.totals.find(t=>t.address===e.address);
+        line.lastChild.textContent='PDF '+money(total.expected)+' | Célula '+money(e.cents)+' = ✓ Conferido';
+        line.lastChild.className='arrec-good';
+      }
     }
   });
   $('arrec-run').onclick=async()=>{
-    if(run||!plan||!plan.writes.length)return;
+    if(run||!plan||(!plan.writes.length&&plan.status!=='conferir'))return;
     if(!armed){armed=true;$('arrec-run').textContent='Confirmar gravação';say('Confirme para salvar '+state.selectedBook+'. Feche esta planilha no Excel antes de continuar.');return;}
     busy(true);$('arrec-run').disabled=true;armed=false;
     try{
@@ -128,6 +134,11 @@
         const fresh=await api.list($('arrec-mode').value,+$('arrec-month').value,book);
         if(fresh.selectedBook===book){state=fresh;drawFiles();}
       } catch {log('Planilha salva. Atualize a lista para consultar o novo estado.');}
-    }catch(e){say(e.message);log(e.message);plan=null;busy(false);$('arrec-run').textContent='Atualize a prévia';$('arrec-run').disabled=true;}
+    }catch(e){
+      // The Excel writer works on a temporary copy. Discard its visual progress on failure.
+      if(plan)drawPlan();
+      say(e.message);log(e.message);plan=null;busy(false);
+      $('arrec-run').textContent='Atualize a prévia';$('arrec-run').disabled=true;
+    }
   };
 })();

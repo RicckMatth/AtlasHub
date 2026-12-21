@@ -13,6 +13,7 @@ if(params.get('archiveOnly')==='1'){
   document.querySelector('.destination p').textContent='Os originais serão movidos para RASCUNHO. O unificado será preservado.';
 }
 const notes=[];
+if(Number(params.get('currentOnly')))notes.push(params.get('currentOnly')+' conta(s) com apenas extrato corrente. Serão incluídas sem investimento.');
 if(Number(params.get('inferred')))notes.push(params.get('inferred')+' investimento(s) mensal(is) associado(s) ao dia mais recente por conta. Confira essa referência.');
 if(params.get('pending'))notes.push('Outras datas permanecem para conferência: '+params.get('pending')+'.');
 if(notes.length){const n=document.getElementById('extra');n.hidden=false;n.textContent=[n.textContent,...notes].filter(Boolean).join(' ');}
@@ -60,7 +61,7 @@ function renderDetails({selectedDate,groups=[],review=[]}){
   if(review.length){
     document.getElementById('review').hidden=false;
     const list=document.getElementById('review-list');
-    for(const r of review)list.append(element('li','Conta '+r.account+' · corrente: '+r.currentFolder+' · investimento: '+r.investmentFolder+(r.inferred?' · referência inferida':'')));
+    for(const r of review)list.append(element('li','Conta '+r.account+' · corrente: '+r.currentFolder+' · investimento: '+(r.investmentFolder||'não disponível')+(r.inferred?' · referência inferida':'')));
   }
 }
 window.dailyOffer.details().then(renderDetails).catch(()=>{

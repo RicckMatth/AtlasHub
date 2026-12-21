@@ -4,7 +4,7 @@ const {moveBlockedDocuments}=require('./bank-extras');
 const {monthName,dayFolder,validDate,samePath,archiveSources,isIncomingSource}=require('./daily-bank-watcher');
 
 async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
-  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length,blocked:[]};
+  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length,pairs:batch.pairs||0,currentOnly:batch.currentOnly||0,blocked:[]};
   let sessionId='';
   const progress=(stage,message,extra={})=>emit({stage,message,...report,...extra});
   try{
@@ -69,7 +69,8 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
     progress('merge','Unificando conta corrente e aplicação na ordem padrão…');
     const result=await bank.runDailyMergeBatch(sessionId);sessionId='';
     remember(result);
-    report.pairs=result.accepted.length;
+    report.pairs=result.accepted.filter(item=>item.files.length===2).length;
+    report.currentOnly=result.accepted.filter(item=>item.files.length===1).length;
     progress('complete','Unificação concluída e PDF salvo.');
     return report;
   }catch(error){
@@ -81,7 +82,7 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
 module.exports={runDailyPipeline};
 
 async function archiveExistingBatch({root,batch,bank,emit=()=>{}}){
-  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.snapshots.length,pairs:batch.pairs,blocked:[]};
+  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.snapshots.length,pairs:batch.pairs,currentOnly:batch.currentOnly||0,blocked:[]};
   const progress=(stage,message,extra={})=>emit({stage,message,...report,...extra});
   try{
     if(!batch.archiveOnly||!validDate(batch.date))throw new Error('Lote inválido.');

@@ -207,7 +207,7 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
     const duplicates=mode==='basic'?movements.filter(m=>existing.some(e=>m.direction==='entrada'?Math.abs(e.entry-m.amount)<0.005&&normalizedText(e.history)===normalizedText(m.history):Math.abs(e.exit-m.amount)<0.005&&normalizedText(e.history)===normalizedText(m.history))).length:mode==='advanced'&&grossYield!==null?existing.filter(e=>Math.abs(e.yield-grossYield)<0.005&&normalizedText(e.history)==='rendimento de aplicacao bruto').length:0;
     const warnings=[];
     if (!group.accountKey) warnings.push('Conta não identificada. Este item não pode ser associado a uma aba automaticamente; pule-o e confira o PDF.');
-    if (mode==='merge'&&(!group.current||!group.investment)) warnings.push('O par corrente/aplicação está incompleto.');
+    if (mode==='merge'&&group.current&&!group.investment) warnings.push('Sem extrato de investimento. Somente a conta corrente será incluída.');
     if (mode==='basic'&&!group.current) warnings.push('Não há extrato de conta corrente neste lote.');
     if (mode==='advanced'&&!group.investment) warnings.push('Não há extrato de aplicação neste lote.');
     if (group.duplicateRole) warnings.push('Há mais de um PDF do mesmo tipo para esta conta.');
@@ -224,7 +224,6 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
     if(mode==='merge'){
       if(!group.accountKey)mergeProblems.push('Número da conta não identificado no PDF.');
       if(!group.current)mergeProblems.push('Extrato de conta corrente ausente.');
-      if(!group.investment)mergeProblems.push('Extrato de aplicação ausente.');
       if(group.duplicateRole||group.documents.length>2)mergeProblems.push('Há mais de um extrato do mesmo tipo para esta conta.');
       if(group.documents.some(d=>!['corrente','aplicação'].includes(d.kind)))mergeProblems.push('Tipo de extrato não identificado.');
     }
@@ -238,13 +237,13 @@ async function analyzeDailyBatch({mode='merge',pdfPaths, workbookPath, date, out
   const session={id:sessionId,sourceStats,exclusiveOutput,mode,workbookPath:needsWorkbook?workbookPath:'',orderingWorkbook:mode==='merge'&&usesWorkbook?path.resolve(workbookPath):'',orderingIssues,outputPath:selectedOutput,pathDir:path.dirname(targetPath),workbookName:usesWorkbook?path.basename(workbookPath):'Ordem padrão',workbookStat:workbookStat?{size:workbookStat.size,mtimeMs:workbookStat.mtimeMs}:null,date:dateKeyRequested,pdfPaths:[...pdfPaths],orderedPdfPaths,sheets,book,approved:new Map(),createdAt:new Date().toISOString()};
   sessions.set(sessionId,session);
   const mergeIssues=mode==='merge'?[...sheets.filter(s=>s.mergeProblems.length).map(s=>({accountKey:s.accountKey,agencyKey:s.agencyKey,files:s.files,problems:s.mergeProblems})),...session.orderingIssues]:[];
-  return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
+  return {sessionId,mode,workbookName:session.workbookName,date:session.date,fileCount:pdfPaths.length,accountCount:sheets.length,matchedCount:sheets.filter(s=>s.worksheet&&s.files.length).length,pairedCount:sheets.filter(s=>s.paired).length,currentOnlyCount:sheets.filter(s=>s.currentFile&&!s.investmentFile).length,mergeIssues,sheets:sheets.map(({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})=>({id,accountKey,worksheet,files,currentFile,investmentFile,paired,movementCount,movements,grossYield,openingBalance,existingCount,existingRows,duplicateCount,warnings})),sheetNames:book?.SheetNames||[]};
 }
 async function runDailyMergeBatch(sessionId) {
   const session=sessions.get(String(sessionId));
   if(!session||session.mode!=='merge')throw new Error('A sessão de unificação expirou. Selecione os PDFs novamente.');
   if(session.orderingIssues.length)throw new Error('Há contas sem correspondência única na planilha mãe.');
-  if(!session.sheets.length||session.sheets.some(s=>!s.accountKey||!s.paired||s.mergeProblems.length||s.sourcePaths.length!==2))throw new Error('Há contas sem um par válido. Confira as pendências antes de unificar.');
+  if(!session.sheets.length||session.sheets.some(s=>!s.accountKey||!s.currentFile||s.mergeProblems.length||s.sourcePaths.length<1||s.sourcePaths.length>2))throw new Error('Há contas sem extrato corrente válido ou com documentos duplicados. Confira as pendências antes de unificar.');
   for(const sheet of session.sheets)session.approved.set(sheet.id,'confirm');
   return finalizeDailyBatch(sessionId);
 }
@@ -424,7 +423,11 @@ async function indexAccountPdf(file){
       previous.doc.pageCount++;previous.end++;
     }else previous=null;
   });
-  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0]),balanceGuidance:findBalanceGuidance(pages,g.investment[0])}));
+  return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length<=1).map(g=>({
+    accountKey:g.accountKey,documents:g.investment.length?[g.current[0],g.investment[0]]:[g.current[0]],
+    grossGuidance:g.investment.length?findGrossGuidance(pages,g.investment[0]):null,
+    balanceGuidance:g.investment.length?findBalanceGuidance(pages,g.investment[0]):[]
+  }));
 }
 // Compare every page's extracted text, including multiplicity, before archiving
 // originals against an existing merged PDF. Empty/scanned pages require review.

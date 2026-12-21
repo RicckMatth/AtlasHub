@@ -10,9 +10,10 @@ let controlsPinned=false,copyTimer,pendingCopy=null,drawnIndex=-1,drawnPages=[],
 let pdf=null,pairs=[],index=0,pendingIndex=0,pages=[1,1],tasks=[null,null],textLayers=[null,null],revision=0,resizeTimer,initialized=false,lastSize='',guide=null,focusEnabled=true;
 const notify=(type,detail={})=>parent.postMessage({type,...detail},'*');
 function updateControls(){
+  document.body.classList.toggle('current-only',!generic&&pairs[index].documents.length===1);
   $('pair').value=String(index);$('previous').disabled=index===0;$('next').disabled=index>=pairs.length-1;
   $('position').textContent=`Par ${index+1} de ${pairs.length}`;
-  sides.forEach((side,i)=>{const doc=pairs[index].documents[i];side.querySelector('.filename').textContent=doc.name;
+  sides.forEach((side,i)=>{const doc=pairs[index].documents[i];if(!doc)return;side.querySelector('.filename').textContent=doc.name;
     side.querySelector('.page-label').textContent=`Página ${pages[i]} de ${doc.pageCount}`;
     side.querySelector('.prev-page').disabled=pages[i]<=1;side.querySelector('.next-page').disabled=pages[i]>=doc.pageCount;});
 }
@@ -103,7 +104,8 @@ function highlightGross(scroll=false){
 }
 function effectiveFocus(){
   if(!focusEnabled||manualFocus==='both')return null;
-  return manualFocus||guide?.focus||null;
+  const focus=manualFocus||guide?.focus||null;
+  return focus==='investment'&&pairs[index]?.documents.length===1?'current':focus;
 }
 function applyFocus(){
   const docs=document.querySelector('.documents');
@@ -145,7 +147,7 @@ async function render(){
   const current=++revision;drawnIndex=-1;clearHighlight();tasks.forEach(task=>{if(task)task.cancel()});textLayers.forEach(layer=>{if(layer)layer.cancel()});updateControls();
   try{
     await Promise.all(sides.map(async(side,i)=>{
-      if(generic&&i===1)return;
+      if((generic&&i===1)||!pairs[index].documents[i])return;
       const doc=pairs[index].documents[i],page=await pdf.getPage(doc.startPage+pages[i]-1);
       if(current!==revision)return;
       const area=side.querySelector('.paper-area'),canvas=side.querySelector('canvas'),surface=side.querySelector('.page-surface'),text=side.querySelector('.textLayer');
@@ -202,7 +204,7 @@ sides.forEach((side,i)=>{
   side.addEventListener('pointerdown',event=>{pointerStart={x:event.clientX,y:event.clientY};});
   side.addEventListener('dblclick',()=>clearTimeout(clickTimer));
   side.addEventListener('click',event=>{
-    if(mergeReview||generic||!focusEnabled||!pointerStart||event.target.closest('button,select,input,label'))return;
+    if(mergeReview||generic||!pairs[index]?.documents[i]||!focusEnabled||!pointerStart||event.target.closest('button,select,input,label'))return;
     if(Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>5||window.getSelection()?.toString())return;
     const focus=i===0?'current':'investment';
     if(effectiveFocus()===focus)return;

@@ -28,7 +28,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     entry.switching=true;
     try{
       const pairs=await bank.indexAccountPdf(pdf);
-      if(!pairs.length&&(!entry.standaloneAllowed||entry.settings.workbook))throw new Error('Não encontrei pares completos de conta corrente e aplicação nesse PDF. O PDF anterior foi mantido.');
+      if(!pairs.length&&(!entry.standaloneAllowed||entry.settings.workbook))throw new Error('Não encontrei contas correntes identificáveis nesse PDF. O PDF anterior foi mantido.');
       const bytes=new Uint8Array(await fs.promises.readFile(pdf));
       if(entry.win.isDestroyed())return null;
       const preferred=typeof preferredAccount==='string'&&entry.pairs.some(p=>p.accountKey===preferredAccount)?preferredAccount:'';
@@ -64,7 +64,7 @@ module.exports=function registerWorkspaceViewer({ipcMain,dialog,BrowserWindow,sh
     for(const entry of viewers.values())if(entry.id===id){
       if(samePath(entry.settings.pdf,settings.pdf)){entry.win.show();return true;}
     }
-    const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length&&(settings.workbook||!String(id).startsWith('library:')))throw new Error('Não encontrei pares completos de conta corrente e aplicação no PDF.');
+    const pairs=await bank.indexAccountPdf(settings.pdf);if(!pairs.length&&(settings.workbook||!String(id).startsWith('library:')))throw new Error('Não encontrei contas correntes identificáveis no PDF.');
     for(const entry of viewers.values())if(entry.id===id&&!entry.win.isDestroyed())entry.win.close();
     const win=new BrowserWindow({width:1250,height:820,minWidth:760,minHeight:500,show:false,title:`Consulta de contas · ${displayName}`,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});
     const entry={id,win,pairs,settings,watcher:null,autoCopy:true,standaloneAllowed:!settings.workbook||String(id).startsWith('library:'),seenOpen:settings.workbook?Boolean(openBooks?.has(normalized(settings.workbook))):false,state:{status:settings.workbook?'waiting':pairs.length?'standalone':'generic',index:settings.workbook?-1:0}};viewers.set(win.webContents.id,entry);

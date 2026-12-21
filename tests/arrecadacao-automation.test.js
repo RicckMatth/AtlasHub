@@ -45,10 +45,23 @@ test('planeja apenas demonstrativos sem alterar GR, totais ou fórmulas',()=>{
   ws.C11={t:'n',v:values.cnt/100};assert.equal(analyzeWorkbook(book,summary).status,'parcial');
   fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
+  assert.equal(analyzeWorkbook(book,summary).status,'divergente'); // crédito ainda vazio
+  ws.C7={t:'n',v:values.credito/100};
   assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
+  ws.C7={t:'n',f:'SUM(C17,C34)',v:0};
+  assert.equal(analyzeWorkbook(book,summary).status,'conferir');
+  ws.C7={t:'n',v:values.credito/100};
   ws.C17={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
   ws.C7={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
+});
+test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
+  const {book,lines,values}=fixture(),plan=analyzeWorkbook(book,parseSummary(lines.join('\n')));
+  assert.deepEqual(plan.totals.map(t=>[t.id,t.planned,t.expected]),[
+    ['credito',values.credito,values.credito],['repasses',values.repasses,values.repasses],
+    ['receitas',values.receitas,values.receitas],['total',values.total,values.total]
+  ]);
+  assert.ok(plan.writes.every(w=>!plan.totals.some(t=>t.address===w.address)));
 });
 test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-test-'));

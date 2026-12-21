@@ -10,9 +10,10 @@ function record(file,kind,date='',accountKey='61980'){
 test('investimento mensal em pasta errada acompanha a corrente mais recente da conta',()=>{
   const files=[record('/17.12/c.pdf','corrente','2026-12-17'),record('/18.12/c.pdf','corrente','2026-12-18'),record('/17.12/i.pdf','aplicação')];
   const {plans,pending}=buildFolderBatches(files);
-  assert.equal(plans.length,1);assert.equal(plans[0].date,'2026-12-18');
+  assert.equal(plans.length,2);assert.equal(plans[0].date,'2026-12-18');
   assert.deepEqual(plans[0].inferred,['61980']);assert.equal(plans[0].files[1],'/17.12/i.pdf');
-  assert.equal(pending[0].date,'2026-12-17');
+  assert.equal(plans[1].date,'2026-12-17');assert.equal(plans[1].currentOnly,1);
+  assert.equal(plans[1].files.length,1);assert.equal(pending.length,0);
 });
 test('informa as origens completas de todos os grupos, inclusive pendentes e pastas com nomes iguais',()=>{
   const files=[
@@ -26,15 +27,17 @@ test('informa as origens completas de todos os grupos, inclusive pendentes e pas
   const selected=groups.find(g=>g.date==='2026-12-18');
   assert.deepEqual(selected.documents.map(d=>d.folder),['/financeiro/extratos/18.12','/financeiro/18.12']);
   assert.equal(selected.documents[1].inferred,true);
-  assert.equal(groups.find(g=>g.date==='2026-12-17').state,'pending');
+  assert.equal(groups.find(g=>g.date==='2026-12-17').state,'ready');
   assert.equal(groups.find(g=>g.state==='unassigned').documents[0].name,'extra.pdf');
 });
 test('não reutiliza investimento, não escolhe duplicados e respeita data explícita',()=>{
   const c=record('/c','corrente','2026-12-18'),a=record('/a','aplicação'),b=record('/b','aplicação');
   assert.equal(buildFolderBatches([c,a,b]).plans.length,0);
-  assert.equal(buildFolderBatches([c,{...a,date:'2026-12-17'}]).plans.length,0);
-  assert.equal(buildFolderBatches([c,{...a,referenceMonth:'2026-11'}]).plans.length,0);
-  assert.equal(buildFolderBatches([c,{...c,file:'/other',date:'2026-12-19',accountKey:'1230'},a]).plans.some(p=>p.date==='2026-12-18'),false);
+  const different=buildFolderBatches([c,{...a,date:'2026-12-17'}]);
+  assert.equal(different.plans[0].currentOnly,1);
+  assert.equal(different.groups.find(g=>g.state==='unassigned').documents[0].name,'a');
+  assert.equal(buildFolderBatches([c,{...a,referenceMonth:'2026-11'}]).plans[0].currentOnly,1);
+  assert.equal(buildFolderBatches([c,{...c,file:'/other',date:'2026-12-19',accountKey:'1230'},a]).plans.some(p=>p.date==='2026-12-19'),false);
   assert.equal(buildFolderBatches([c,{...c,file:'/c2'},a]).plans.length,0);
 });
 async function pdf(file,lines){

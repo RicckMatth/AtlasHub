@@ -64,7 +64,7 @@ function parseSummary(text){
 }
 function cellCents(cell){
   if(!cell||cell.v===undefined||cell.v===null||cell.v==='')return null;
-  if(typeof cell.v==='number'&&Number.isFinite(cell.v)&&Number.isSafeInteger(Math.round(cell.v*100)))return Math.round(cell.v*100);
+  if((!cell.t||cell.t==='n')&&typeof cell.v==='number'&&Number.isFinite(cell.v)&&Number.isSafeInteger(Math.round(cell.v*100)))return Math.round(cell.v*100);
   return undefined;
 }
 function excelDate(cell){
@@ -105,16 +105,21 @@ function analyzeWorkbook(book,summary){
     const conflict=current!==null&&current!==0&&current!==expected;
     return {id,row,label,address,current,expected,formula:Boolean(cell?.f),conflict};
   });
+  const planned={};
+  planned.repasses=rows.slice(0,5).reduce((sum,r)=>sum+r.expected,0);
+  planned.receitas=rows.slice(5).reduce((sum,r)=>sum+r.expected,0);
+  planned.total=planned.credito=planned.repasses+planned.receitas;
   const totals=controls.map(([id,,aliases])=>{
     const {row,label}=findRow(aliases,id),address=column+row;
-    return {id,row,label,address,current:cellCents(ws[address]),expected:summary.values[id],formula:Boolean(ws[address]?.f)};
+    return {id,row,label,address,current:cellCents(ws[address]),expected:summary.values[id],planned:planned[id],formula:Boolean(ws[address]?.f)};
   });
   const matching=rows.filter(r=>r.current===r.expected).length;
-  const credit=totals.find(t=>t.id==='credito');
   const allMatched=matching===rows.length;
-  const conflict=rows.some(r=>r.conflict)||(typeof credit.current==='number'&&credit.current!==0&&credit.current!==credit.expected)||
-    (allMatched&&totals.some(t=>t.id!=='credito'&&t.current!==t.expected));
-  const status=conflict?'divergente':matching===rows.length?'preenchido':
+  const staleTotals=totals.filter(t=>t.current!==t.expected);
+  const conflict=rows.some(r=>r.conflict)||
+    totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==t.expected&&!t.formula)||
+    (allMatched&&staleTotals.some(t=>!t.formula));
+  const status=conflict?'divergente':allMatched&&staleTotals.length?'conferir':allMatched?'preenchido':
     rows.some(r=>r.current!==null&&r.current!==0)?'parcial':'pendente';
   const writes=rows.filter(r=>r.current!==r.expected&&!r.formula).map(({row,label,address,expected})=>({row,label,address,cents:expected}));
   return {sheet,column,date:summary.date,status,rows,totals,writes};

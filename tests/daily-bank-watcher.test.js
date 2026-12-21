@@ -110,7 +110,8 @@ test('aguarda contrapartes enquanto novos extratos podem chegar',async()=>{
         file===f.investment?{accountKey:'1',kind:'aplicação'}:{accountKey:'2',kind:'corrente',date:'2026-12-16'},
       onOffer:async b=>offers.push(b)});
     await monitor.scan();clock=new Date(clock.getTime()+1100);await monitor.scan();assert.equal(offers.length,0);
-    clock=new Date(clock.getTime()+4000);await monitor.scan();assert.equal(offers.length,1);assert.equal(offers[0].extras.length,1);
+    clock=new Date(clock.getTime()+4000);await monitor.scan();assert.equal(offers.length,1);
+    assert.equal(offers[0].extras.length,0);assert.equal(offers[0].currentOnly,1);assert.equal(offers[0].files.length,3);
   }finally{f.clean();}
 });
 test('arquivo inacessível não impede pares estáveis após tolerância e fica fora do lote',async()=>{

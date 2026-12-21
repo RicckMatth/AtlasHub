@@ -36,6 +36,7 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
       });
       const [year,month,day]=batch.date.split('-');
       const query={date:day+'/'+month+'/'+year,files:String(batch.files.length),pairs:String(batch.pairs),
+        currentOnly:String(batch.currentOnly||0),
         output:day+'.'+month+'.pdf',extras:String(batch.extras?.length||0),unreadable:String(batch.unreadableCount||0),
         archiveOnly:batch.archiveOnly?'1':'0',inferred:String(batch.inferred?.length||0),pending:(batch.pendingDates||[]).map(d=>d.split('-').reverse().join('/')).join(', ')};
       popup.loadFile(path.join(__dirname,'renderer','daily-offer.html'),{query}).catch(()=>finish('invalidated'));

@@ -14,6 +14,25 @@ function To-Cents($value) {
     return [long][Math]::Round(([double]$value * 100), 0, [MidpointRounding]::AwayFromZero)
 }
 function File-Hash($file) { return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Assert-Totals($sheet, $plan) {
+    $checked = @()
+    foreach ($t in $plan.totals) {
+        $cell = $sheet.Range([string]$t.address)
+        if ($cell.Application.WorksheetFunction.IsError($cell)) {
+            throw ('Erro no total ' + $t.label + ' em ' + $t.address + '. O original foi preservado.')
+        }
+        try { $actual = To-Cents $cell.Value2 }
+        catch { throw ('Total ' + $t.label + ' vazio ou invalido em ' + $t.address + '. Confira a formula. O original foi preservado.') }
+        if ($actual -ne [long]$t.expected) {
+            $culture = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')
+            $found = ([decimal]$actual / 100).ToString('N2', $culture)
+            $expected = ([decimal]$t.expected / 100).ToString('N2', $culture)
+            throw ('Total ' + $t.label + ' divergente em ' + $t.address + ': planilha ' + $found + ', PDF ' + $expected + '. O original foi preservado.')
+        }
+        $checked += @{address=[string]$t.address;cents=$actual}
+    }
+    return $checked
+}
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
 $temp = $null; $lock = $null; $ownsLock = $false
 try {
@@ -58,17 +77,16 @@ try {
         $cell.Value2 = [double]([double]$w.cents / 100.0)
         Send-Event @{type='progress';stage='cell';address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
     }
-    $excel.CalculateFull()
+    $excel.CalculateFullRebuild()
     foreach ($r in $plan.rows) {
         if ((To-Cents ($sheet.Range([string]$r.address).Value2)) -ne [long]$r.expected) { throw ('Divergencia na celula ' + $r.address) }
     }
-    foreach ($t in $plan.totals) {
-        if ($t.id -eq 'credito') { continue }
-        $actual = To-Cents ($sheet.Range([string]$t.address).Value2)
-        if ($actual -ne [long]$t.expected) { throw ('Total divergente em ' + $t.address + '. O original foi preservado.') }
-        Send-Event @{type='progress';stage='total';address=[string]$t.address;message=('Total conferido em ' + $t.address)}
-    }
+    $checked = @(Assert-Totals $sheet $plan)
     $book.Save()
+    $checked = @(Assert-Totals $sheet $plan)
+    foreach ($t in $checked) {
+        Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Total conferido em ' + $t.address)}
+    }
     $book.Close($false); $book = $null
     $excel.Quit(); $excel = $null
     if ((File-Hash $file) -ne $plan.hash) { throw 'O original mudou durante a execucao. Nenhuma substituicao foi feita.' }

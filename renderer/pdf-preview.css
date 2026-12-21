@@ -62,3 +62,5 @@ body{height:100dvh}
 
 .generic-pdf .documents{grid-template-columns:minmax(0,1fr)}
 .generic-pdf .document[data-side="1"],.generic-pdf .pair-select,.generic-pdf .pair-nav,.generic-pdf .focus-toggle,.generic-pdf .position{display:none}
+.current-only .documents,.current-only .documents.focus-current,.current-only .documents.focus-investment{grid-template-columns:minmax(0,1fr)}
+.current-only .document[data-side="1"]{display:none}

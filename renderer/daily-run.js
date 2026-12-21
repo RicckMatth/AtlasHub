@@ -26,7 +26,7 @@
     if(finished||failed){
       const report=el('dailyRunReport');report.replaceChildren();
       const rows=[['Originais movidos',String(state.moved||0)+' de '+state.total],['Pasta dos originais',state.sourceFolder||'Não criada']];
-      if(finished)rows.push(['PDF unificado',state.output],['Pares unidos',String(state.pairs)]);
+      if(finished)rows.push(['PDF unificado',state.output],['Pares unidos',String(state.pairs)],['Contas somente com corrente',String(state.currentOnly||0)]);
       for(const item of state.blocked||[]){
         rows.push([item.moved?'Movido para BLOQUEIO':'Falha ao mover para BLOQUEIO',
           item.name+' · '+(item.moved?item.destination+' · '+item.reason:item.error)]);

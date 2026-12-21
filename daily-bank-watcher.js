@@ -20,8 +20,8 @@ function fingerprint(files){
   return crypto.createHash('sha256').update(JSON.stringify(files.map(f=>[path.resolve(f.file).toLowerCase(),f.size,f.mtimeMs]).sort((a,b)=>a[0].localeCompare(b[0])))).digest('hex');
 }
 // Select complete current/investment pairs. Everything else is reported as surplus.
-function buildBatch(files){
-  if(!Array.isArray(files)||files.length<2||files.length>250)return null;
+function buildBatch(files,{allowCurrentOnly=false}={}){
+  if(!Array.isArray(files)||files.length<(allowCurrentOnly?1:2)||files.length>250)return null;
   const candidates=files.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind));
   const agencies=new Map();
   for(const f of candidates){
@@ -39,25 +39,34 @@ function buildBatch(files){
   }
   const dates=[...new Set(candidates.filter(f=>f.kind==='corrente'&&validDate(f.date)).map(f=>f.date))];
   const rank=(a,b)=>(Number(b.mtimeMs)||0)-(Number(a.mtimeMs)||0)||String(a.file).localeCompare(String(b.file),'pt-BR',{numeric:true});
+  const latestByGroup=new Map();
+  for(const [key,group] of groups){
+    const days=group.corrente.map(f=>f.date).filter(validDate).sort().reverse();
+    if(days.length)latestByGroup.set(key,days[0]);
+  }
   const plans=dates.map(date=>{
-    const selected=[];
-    for(const group of groups.values()){
+    const selected=[];let pairs=0,currentOnly=0,ambiguous=false;
+    for(const [key,group] of groups){
       const current=group.corrente.filter(f=>f.date===date).sort(rank);
-      const investment=[...group.aplicação].sort(rank);
-      if(current.length&&investment.length)selected.push(current[0],investment[0]);
+      const investment=group.aplicação.filter(f=>f.date?f.date===date:
+        latestByGroup.get(key)===date&&(!f.referenceMonth||f.referenceMonth===date.slice(0,7))).sort(rank);
+      if(!current.length)continue;
+      if(allowCurrentOnly&&(current.length>1||investment.length>1)){ambiguous=true;continue;}
+      if(investment.length){selected.push(current[0],investment[0]);pairs++;}
+      else if(allowCurrentOnly){selected.push(current[0]);currentOnly++;}
     }
-    return {date,selected};
+    return {date,selected,pairs,currentOnly,ambiguous};
   }).sort((a,b)=>b.selected.length-a.selected.length||b.date.localeCompare(a.date));
-  if(!plans.length||!plans[0].selected.length)return null;
-  const {date,selected}=plans[0],chosen=new Set(selected);
+  if(!plans.length||!plans[0].selected.length||plans[0].ambiguous)return null;
+  const {date,selected,pairs,currentOnly}=plans[0],chosen=new Set(selected);
   const snapshot=({file,size,mtimeMs,identifiedOriginal})=>({file,size,mtimeMs,...(identifiedOriginal?{identifiedOriginal:true}:{})});
-  const extras=files.filter(f=>!chosen.has(f)).map(f=>({
+  const extras=files.filter(f=>!chosen.has(f)&&(!allowCurrentOnly||(f.kind==='outro'&&f.reason))).map(f=>({
     ...snapshot(f),reason:reasons.get(f)||f.reason||
       (f.kind==='corrente'&&f.date!==date?'Data diferente ou inválida':
        f.kind==='corrente'||f.kind==='aplicação'?'Extrato sem par ou excedente':'Documento sem par identificado')
   }));
   return {date,files:selected.map(f=>f.file),snapshots:selected.map(snapshot),extras,
-    fingerprint:fingerprint(files),pairs:selected.length/2};
+    fingerprint:fingerprint([...selected,...extras]),pairs,currentOnly};
 }
 function samePath(a,b){return path.relative(path.resolve(a),path.resolve(b))==='';}
 function inside(root,target){
@@ -236,9 +245,9 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOf
         }
         batch=candidate;break;
       }
-    }else batch=buildBatch(candidates);
+    }else batch=buildBatch(candidates,{allowCurrentOnly:true});
     const counts={count:files.length,recognized:candidates.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind)).length,
-      waiting,errors,ignored,pairs:batch?.pairs||0};
+      waiting,errors,ignored,pairs:batch?.pairs||0,currentOnly:batch?.currentOnly||0};
     const diagnostics={
       folders:[...new Set([root,...files.map(file=>path.dirname(file))])],
       groups:(folderResult?.groups||[]).map(g=>({date:g.date,state:g.state,issues:g.issues.slice(0,20),files:g.documents.length})),
@@ -249,7 +258,7 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOf
       return status({state:'waiting',root,...counts,diagnostics,message:`${files.length} PDF(s) encontrado(s) · ${waiting} em estabilização · ${errors} com falha de leitura. Nova tentativa automática.`});
     }
     if(batch)batch.unreadableCount=errors;
-    if(!manual&&batch&&batch.extras.some(item=>item.reason==='Extrato sem par ou excedente')&&time-lastChange<pairGraceMs)
+    if(!manual&&batch&&(batch.currentOnly||batch.extras.some(item=>item.reason==='Extrato sem par ou excedente'))&&time-lastChange<pairGraceMs)
       return status({state:'waiting',root,...counts,diagnostics,message:'Pares incompletos. Aguardando possíveis extratos complementares antes de oferecer a unificação.'});
     const completed=new Set(processed());
     let offer=batch&&!completed.has(batch.fingerprint)&&!dismissed.has(batch.fingerprint);

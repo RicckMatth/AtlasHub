@@ -52,27 +52,28 @@ function buildFolderBatches(files){
       if(!inv&&date===dates[0]&&latestByAccount.get(key)===date&&undated.length===1&&(!undated[0].referenceMonth||undated[0].referenceMonth===date.slice(0,7))){
         inv=undated[0];inferred.push(accountKey);
       }
-      if(!inv){issues.push(accountKey+': '+(undated.length>1?'investimentos ambíguos':'investimento ausente'));continue;}
-      selected.push(cs[0],inv);assigned.add(inv);
-      documents.push(describe(inv,!inv.date));
+      if(!inv&&undated.length>1&&date===dates[0]&&latestByAccount.get(key)===date){
+        issues.push(accountKey+': investimentos ambíguos');continue;
+      }
+      selected.push({current:cs[0],investment:inv});
+      if(inv){assigned.add(inv);documents.push(describe(inv,!inv.date));}
       const sourceFolder=f=>path.basename(path.dirname(f.file));
-      review.push({account:accountKey,currentFolder:sourceFolder(cs[0]),investmentFolder:sourceFolder(inv),inferred:!inv.date});
+      review.push({account:accountKey,currentFolder:sourceFolder(cs[0]),investmentFolder:inv?sourceFolder(inv):'',inferred:Boolean(inv&&!inv.date)});
     }
     groups.push({date,state:issues.length?'pending':'ready',issues,documents});
     if(issues.length){pending.push({date,issues});continue;}
     if(!selected.length)continue;
     // The merger uses the same default account order, with current before investment.
-    const pairs=[];
-    for(let i=0;i<selected.length;i+=2)pairs.push(selected.slice(i,i+2));
-    pairs.sort((a,b)=>accountOrder.get(a[0].accountKey)-accountOrder.get(b[0].accountKey));
-    selected.splice(0,selected.length,...pairs.flat());
+    selected.sort((a,b)=>accountOrder.get(a.current.accountKey)-accountOrder.get(b.current.accountKey));
+    const pairs=selected.filter(x=>x.investment).length,currentOnly=selected.length-pairs;
+    const ordered=selected.flatMap(x=>x.investment?[x.current,x.investment]:[x.current]);
     review.sort((a,b)=>accountOrder.get(a.account)-accountOrder.get(b.account));
     const duplicates=new Set([...currentByDate.get(date).values()].map(v=>v[0].accountKey).filter((k,i,a)=>a.indexOf(k)!==i));
     const display=k=>k.length>1?k.slice(0,-1)+'-'+k.slice(-1):k;
     const snapshot=f=>({file:f.file,size:f.size,mtimeMs:f.mtimeMs,identifiedOriginal:true,
       archiveName:display(f.accountKey)+(duplicates.has(f.accountKey)?' - agência '+f.agencyKey:'')+' - '+(f.kind==='corrente'?'conta corrente':'conta investimento')+'.pdf'});
-    plans.push({date,files:selected.map(f=>f.file),snapshots:selected.map(snapshot),extras:[],
-      inferred,review,pairs:selected.length/2,fingerprint:fingerprint(selected),folderMode:true,
+    plans.push({date,files:ordered.map(f=>f.file),snapshots:ordered.map(snapshot),extras:[],
+      inferred,review,pairs,currentOnly,fingerprint:fingerprint(ordered),folderMode:true,
       pendingDates:dates.filter(d=>d!==date)});
   }
   const unassigned=files.filter(f=>['corrente','aplicação'].includes(f.kind)&&!assigned.has(f)).map(f=>describe(f));
