@@ -1,7 +1,7 @@
 // Daily workflow. Only files identified by the local monitor can enter this pipeline.
 const fs=require('fs'),path=require('path');
 const {moveBlockedDocuments}=require('./bank-extras');
-const {monthName,dayFolder,validDate,samePath,archiveSources}=require('./daily-bank-watcher');
+const {monthName,dayFolder,validDate,samePath,archiveSources,isIncomingSource}=require('./daily-bank-watcher');
 
 async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
   const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length,blocked:[]};
@@ -34,12 +34,12 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
     const names=new Set();
     for(const item of batch.snapshots){
       const real=await fs.promises.realpath(item.file),stat=await fs.promises.stat(real);
-      if(!samePath(path.dirname(real),realRoot)||!stat.isFile()||stat.size!==item.size||stat.mtimeMs!==item.mtimeMs)
+      if(!isIncomingSource(realRoot,real,item.identifiedOriginal===true)||!stat.isFile()||stat.size!==item.size||stat.mtimeMs!==item.mtimeMs)
         throw new Error('Um original mudou ou está fora da pasta monitorada. Aguarde uma nova detecção.');
-      const name=path.basename(real).toLowerCase();
+      const name=(item.archiveName||path.basename(real)).toLowerCase();
       if(names.has(name))throw new Error('Há nomes de arquivos repetidos no lote.');
       names.add(name);
-      try{await fs.promises.access(path.join(realDest,path.basename(real)));throw new Error('Já existe um original com o mesmo nome na pasta do dia.');}
+      try{await fs.promises.access(path.join(realDest,item.archiveName||path.basename(real)));throw new Error('Já existe um original com o mesmo nome na pasta do dia.');}
       catch(error){if(error.code!=='ENOENT')throw error;}
     }
     const extras=batch.extras||[];
@@ -60,7 +60,7 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
       const failures=moves.filter(x=>!x.moved).map(x=>path.basename(x.file)+': '+x.error).join('; ');
       throw new Error('A movimentação foi parcial. Confira os arquivos antes de unificar. '+failures);
     }
-    const files=batch.snapshots.map(x=>path.join(realDest,path.basename(x.file)));
+    const files=batch.snapshots.map(x=>path.join(realDest,x.archiveName||path.basename(x.file)));
     const allowed=new Set(files.map(x=>path.resolve(x)));
     progress('analyze','Originais organizados. Identificando os pares na ordem das contas…',{done:report.total,total:report.total});
     const session=await bank.analyzeDailyBatch({mode:'merge',pdfPaths:files,date:batch.date,outputPath:report.output,exclusiveOutput:true},file=>allowed.has(path.resolve(file)));
@@ -79,3 +79,48 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
   }
 }
 module.exports={runDailyPipeline};
+
+async function archiveExistingBatch({root,batch,bank,emit=()=>{}}){
+  const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.snapshots.length,pairs:batch.pairs,blocked:[]};
+  const progress=(stage,message,extra={})=>emit({stage,message,...report,...extra});
+  try{
+    if(!batch.archiveOnly||!validDate(batch.date))throw new Error('Lote inválido.');
+    const [year,month,day]=batch.date.split('-');
+    if(year!=='2026')throw new Error('Data fora do diretório financeiro de 2026.');
+    const realRoot=await fs.promises.realpath(root),monthDir=path.join(realRoot,monthName(+month));
+    report.output=path.join(monthDir,day+'.'+month+'.pdf');
+    const stat=await fs.promises.stat(report.output);
+    if(stat.size!==batch.outputSnapshot?.size||stat.mtimeMs!==batch.outputSnapshot?.mtimeMs)
+      throw new Error('O PDF unificado mudou. Confira o lote novamente.');
+    progress('prepare','Conferindo todas as páginas do unificado existente…');
+    if(!await bank.verifyExistingMerge(report.output,batch.files))throw new Error('O unificado não corresponde integralmente aos originais.');
+    const after=await fs.promises.stat(report.output);
+    if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)throw new Error('O unificado mudou durante a conferência.');
+    for(const item of batch.snapshots){
+      const real=await fs.promises.realpath(item.file),s=await fs.promises.stat(real);
+      if(!isIncomingSource(realRoot,real,item.identifiedOriginal===true)||s.size!==item.size||s.mtimeMs!==item.mtimeMs)
+        throw new Error('Um original mudou. Nenhum arquivo foi movido.');
+    }
+    const realMonth=await fs.promises.realpath(monthDir);
+    if(!samePath(path.dirname(realMonth),realRoot))throw new Error('Pasta mensal inválida.');
+    const draft=path.join(realMonth,'RASCUNHO');await fs.promises.mkdir(draft,{recursive:true});
+    const realDraft=await fs.promises.realpath(draft);
+    if(!samePath(path.dirname(realDraft),realMonth))throw new Error('RASCUNHO fora da pasta mensal.');
+    report.sourceFolder=path.join(realDraft,dayFolder(batch.date));await fs.promises.mkdir(report.sourceFolder,{recursive:true});
+    const dest=await fs.promises.realpath(report.sourceFolder);
+    if(!samePath(path.dirname(dest),realDraft))throw new Error('Pasta do dia inválida.');
+    const names=new Set();
+    for(const item of batch.snapshots){
+      const name=(item.archiveName||path.basename(item.file)).toLowerCase();
+      if(names.has(name))throw new Error('Nomes de destino duplicados.');names.add(name);
+      try{await fs.promises.access(path.join(dest,item.archiveName||path.basename(item.file)));throw new Error('Já existe um arquivo no destino.');}
+      catch(e){if(e.code!=='ENOENT')throw e;}
+    }
+    const moves=await archiveSources(realRoot,report.output,batch.snapshots,dest,(done,total)=>progress('move','Arquivando originais conferidos…',{done,total}));
+    report.moved=moves.filter(x=>x.moved).length;
+    if(report.moved!==moves.length)throw new Error('Arquivamento parcial. Confira a pasta do dia antes de continuar.');
+    progress('complete','Unificado existente confirmado. Originais organizados.');
+    return report;
+  }catch(error){progress('error',error.message);return {...report,error:error.message};}
+}
+module.exports.archiveExistingBatch=archiveExistingBatch;

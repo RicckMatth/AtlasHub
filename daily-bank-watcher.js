@@ -65,6 +65,13 @@ function inside(root,target){
   return rel!==''&&rel!=='..'&&!rel.startsWith('..'+path.sep)&&!path.isAbsolute(rel);
 }
 function isIncomingSource(root,file,identifiedOriginal=false){
+  if(identifiedOriginal){
+    const parent=path.dirname(path.resolve(file)),base=path.dirname(parent);
+    const daily=path.resolve(root);
+    const allowedBase=samePath(base,daily)||(path.basename(daily).toUpperCase()==='04 - EXTRATOS - DIÁRIOS'&&samePath(base,path.dirname(daily)));
+    if(allowedBase&&require('./daily-folder-batches').dayDirectoryName(path.basename(parent))&&
+      /\.pdf$/i.test(file)&&!/(unificad|atlas|\.partial|\.backup)/i.test(path.basename(file)))return true;
+  }
   const parts=path.relative(path.resolve(root),path.resolve(file)).split(path.sep);
   if(!inside(root,file)||!(isLooseName(parts.at(-1))||(identifiedOriginal&&isDateNamedPdf(parts.at(-1)))))return false;
   if(parts.length===1)return true;
@@ -104,7 +111,9 @@ async function archiveSources(root,output,sources,destination,onProgress=()=>{})
       if(!isIncomingSource(await fs.promises.realpath(root),real,typeof item!=='string'&&item.identifiedOriginal===true)||samePath(real,outputReal))throw new Error('Origem não permitida.');
       const before=await fs.promises.stat(real);
       if(typeof item!=='string'&&(before.size!==item.size||before.mtimeMs!==item.mtimeMs))throw new Error('O arquivo mudou após a unificação.');
-      target=path.join(realDest,path.basename(real));
+      const name=typeof item!=='string'&&item.archiveName?item.archiveName:path.basename(real);
+      if(path.basename(name)!==name||/[\\/]/.test(name)||! /\.pdf$/i.test(name))throw new Error('Nome de destino inválido.');
+      target=path.join(realDest,name);
       await fs.promises.copyFile(real,target,fs.constants.COPYFILE_EXCL);
       try{
         const [a,b,after]=await Promise.all([digest(real),digest(target),fs.promises.stat(real)]);
@@ -123,15 +132,22 @@ async function mapLimited(items,limit,fn){
   }));
   return results;
 }
-function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
+async function listIncomingFiles(root){
+  const entries=await fs.promises.readdir(root,{withFileTypes:true});
+  const files=entries.filter(e=>e.isFile()&&!e.isSymbolicLink()&&isWatchName(e.name)).map(e=>path.join(root,e.name));
+  const {incomingDayDirectories}=require('./daily-folder-batches');
+  for(const dir of await incomingDayDirectories(root)){
+    const items=await fs.promises.readdir(dir,{withFileTypes:true});
+    for(const e of items)if(e.isFile()&&!e.isSymbolicLink()&&isWatchName(e.name))files.push(path.join(dir,e.name));
+  }
+  return files.sort();
+}
+function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
   quietMs=12000,intervalMs=5000,pairGraceMs=25000,manualDelayMs=1200,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
   const cache=new Map(),dismissed=new Set();let timer=null,inFlight=null,enabled=true,lastStatus={state:'starting'},pending=false;
   function status(value){lastStatus={...value,enabled};onStatus(lastStatus);return lastStatus;}
   const signature=stat=>stat.size+':'+stat.mtimeMs;
-  async function readEntries(){
-    const entries=await fs.promises.readdir(root,{withFileTypes:true});
-    return entries.filter(e=>!e.isDirectory()&&!e.isSymbolicLink()&&isWatchName(e.name)).map(e=>path.join(root,e.name)).sort();
-  }
+  async function readEntries(){return listIncomingFiles(root);}
   async function runScan(manual){
     if(!enabled&&!manual)return lastStatus;
     if(getRoot){
@@ -144,6 +160,7 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
     try{files=await readEntries();}
     catch(error){return status({state:'unavailable',root,message:'Pasta indisponível. Verifique a unidade de rede e a conexão.'});}
     if(!files.length){cache.clear();dismissed.clear();return status({state:'watching',root,count:0,recognized:0,pairs:0,waiting:0,errors:0,ignored:0,message:'Aguardando novos extratos na pasta.'});}
+    if(files.length>250)return status({state:'waiting',root,count:files.length,message:'Mais de 250 PDFs. Separe os lotes para conferência.'});
     const stats=await mapLimited(files,8,async file=>{
       try{const stat=await fs.promises.stat(file);return stat.isFile()?stat:null;}catch{return null;}
     });
@@ -173,7 +190,7 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
       const {file,stat,saved}=entry;
       try{
         if(saved.info===undefined){
-          saved.info=await inspect(file,{full:isDateNamedPdf(path.basename(file))});
+          saved.info=await inspect(file,{full:!samePath(path.dirname(file),root)||isDateNamedPdf(path.basename(file))});
         }
         const after=await fs.promises.stat(file);
         if(signature(stat)!==signature(after)){cache.delete(entry.key);return {waiting:true};}
@@ -182,7 +199,7 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
         if(info.kind==='ignorar'||(isDateNamedPdf(path.basename(file))&&
           !(info.accountKey&&['corrente','aplicação'].includes(info.kind))))return {ignored:true};
         return {record:{...info,file,size:stat.size,mtimeMs:stat.mtimeMs,
-          ...(isDateNamedPdf(path.basename(file))?{identifiedOriginal:true}:{})}};
+          ...((!samePath(path.dirname(file),root)||isDateNamedPdf(path.basename(file)))?{identifiedOriginal:true}:{})}};
       }catch(error){
         if(['InvalidPDFException','PasswordException'].includes(error.name))return {ignored:true};
         return {error:true};
@@ -200,7 +217,26 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
       if(files.length!==latest.length||files.some((f,i)=>f!==latest[i]))
         return status({state:'waiting',root,count:latest.length,message:'Novos arquivos chegaram. Aguardando a próxima verificação.'});
     }
-    const batch=buildBatch(candidates);
+    const folderMode=candidates.some(f=>!samePath(path.dirname(f.file),root))||
+      new Set(candidates.filter(f=>f.kind==='corrente'&&validDate(f.date)).map(f=>f.date)).size>1;
+    let folderResult=null,batch=null,blockedExisting=[];
+    if(folderMode){
+      folderResult=require('./daily-folder-batches').buildFolderBatches(candidates);
+      const done=new Set(processed());
+      for(const candidate of folderResult.plans){
+        if(done.has(candidate.fingerprint)||dismissed.has(candidate.fingerprint))continue;
+        const [,month,day]=candidate.date.split('-');
+        const output=path.join(root,monthName(+month),day+'.'+month+'.pdf');
+        let stat;try{stat=await fs.promises.stat(output);}catch(error){if(error.code!=='ENOENT'){blockedExisting.push(candidate.date);continue;}}
+        if(stat){
+          if(!stat.isFile()||!verifyExisting||!await verifyExisting(output,candidate.files).catch(()=>false)){
+            blockedExisting.push(candidate.date);continue;
+          }
+          candidate.archiveOnly=true;candidate.outputSnapshot={size:stat.size,mtimeMs:stat.mtimeMs};
+        }
+        batch=candidate;break;
+      }
+    }else batch=buildBatch(candidates);
     const counts={count:files.length,recognized:candidates.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind)).length,
       waiting,errors,ignored,pairs:batch?.pairs||0};
     const lastChange=Math.max(0,...[...cache.values()].map(item=>item.since));
@@ -218,8 +254,9 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
       });
       if(current.some(ok=>!ok)){cache.clear();return status({state:'waiting',root,count:files.length,message:'Os PDFs mudaram durante a verificação. Uma nova leitura será feita.'});}
       batch.root=root;
+      if(folderMode)batch.discovery=files.map((file,i)=>({file,size:stats[i]?.size,mtimeMs:stats[i]?.mtimeMs}));
     }
-    const message=files.length>250?'Mais de 250 PDFs na pasta. Confira o lote antes de unificar.':offer?`${batch.pairs} par(es) identificado(s)`+(errors?` · ${errors} arquivo(s) inacessível(is) mantido(s) na pasta.`:''):
+    const message=folderMode&&!batch?'Lotes pendentes: '+(folderResult.pending.map(p=>p.date+' · '+p.issues.length+' pendência(s)').concat(blockedExisting.map(d=>d+' · unificado precisa de conferência')).join('; ')||'Nenhum novo par disponível.') : files.length>250?'Mais de 250 PDFs na pasta. Confira o lote antes de unificar.':offer?`${batch.pairs} par(es) identificado(s)`+(errors?` · ${errors} arquivo(s) inacessível(is) mantido(s) na pasta.`:''):
       files.length?`${files.length} PDF(s) encontrado(s) · ${counts.recognized} extrato(s) reconhecido(s) · ${ignored} ignorado(s) · ${batch?.pairs||0} par(es) disponível(is).`:'Aguardando novos extratos na pasta.';
     status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,message});
     if(offer&&(enabled||manual)){
@@ -244,4 +281,4 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,onOffer,onStatus=()
     stop(){if(timer)clearInterval(timer);timer=null;},
     retry(){dismissed.clear();return scan({manual:true});}};
 }
-module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,isDateNamedPdf,isWatchName,fingerprint,buildBatch,samePath,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher};
+module.exports={DAILY_ROOT,monthName,localDate,validDate,dayFolder,isLooseName,isDateNamedPdf,isWatchName,fingerprint,buildBatch,samePath,inside,isIncomingSource,archiveRootForOutput,archiveSources,listIncomingFiles,createDailyWatcher};

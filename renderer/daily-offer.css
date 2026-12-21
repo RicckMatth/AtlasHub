@@ -20,3 +20,10 @@ footer{justify-content:flex-end;gap:9px;border-top:1px solid #dfe7e0;padding:12p
 button{font:inherit;cursor:pointer;font-weight:600}footer button{border-radius:9px;padding:9px 15px;font-size:13px}
 .secondary{background:#fff;color:#354d40;border:1px solid #cad8ce}.primary{background:#215c47;color:white;border:1px solid #215c47}.primary span{margin-left:5px}
 button:hover{filter:brightness(.95)}button:focus-visible{outline:2px solid #28845c;outline-offset:2px}button:disabled{opacity:.7}
+
+.panel{height:calc(100vh - 16px);display:flex;flex-direction:column}
+.panel section{flex:1;min-height:0;overflow:auto}
+.panel header,.panel footer{flex:none}
+#review{margin-top:12px;color:#315843;font-size:12px}
+#review summary{cursor:pointer;font-weight:650}
+#review ul{padding-left:18px;margin:7px 0;line-height:1.5}

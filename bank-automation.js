@@ -360,7 +360,16 @@ async function inspectDailySource(file,{full=false}={}){
   else if(/(?:at[eé]|a)\s*$/i.test(periodLine))periodLine+=' '+(lines[periodIndex+1]||'');
   const periodDates=[...periodLine.matchAll(/(\d{2})\s*\/\s*(\d{2})\s*\/\s*(\d{4})/g)].map(m=>`${m[3]}-${m[2]}-${m[1]}`);
   const date=periodDates.length&&new Set(periodDates).size===1?periodDates[0]:'';
-  return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date};
+  let referenceMonth='';
+  if(first.kind==='aplicação'){
+    const plain=normalizedText(lines.join(' '));
+    const match=plain.match(/mes ano referencia (janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro) (\d{4})/);
+    if(match){
+      const months=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+      referenceMonth=match[2]+'-'+String(months.indexOf(match[1])+1).padStart(2,'0');
+    }
+  }
+  return {accountKey:first.key,agencyKey:first.agency||'',kind:first.kind,date,referenceMonth};
 }
 async function inspectPdfCandidate(file){
   const pdfjs=await pdfModule();
@@ -417,4 +426,46 @@ async function indexAccountPdf(file){
   });
   return [...groups.values()].filter(g=>g.current.length===1&&g.investment.length===1).map(g=>({accountKey:g.accountKey,documents:[g.current[0],g.investment[0]],grossGuidance:findGrossGuidance(pages,g.investment[0]),balanceGuidance:findBalanceGuidance(pages,g.investment[0])}));
 }
-module.exports={analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,inspectDailySource,normalizeAccount,findGrossGuidance,findBalanceGuidance};
+// Compare every page's extracted text, including multiplicity, before archiving
+// originals against an existing merged PDF. Empty/scanned pages require review.
+async function verifyExistingMerge(output,files){
+  const {PDFDocument,PDFArray,PDFRawStream,decodePDFRawStream}=require('pdf-lib');
+  const crypto=require('crypto');
+  async function signatures(file){
+    const texts=await pdfText(file),doc=await PDFDocument.load(await fs.promises.readFile(file));
+    if(texts.length!==doc.getPageCount())return [];
+    return doc.getPages().map((page,i)=>{
+      const text=texts[i].normalize('NFC').replace(/\s+/g,' ').trim();
+      const contents=page.node.Contents();
+      const streams=contents instanceof PDFArray?Array.from({length:contents.size()},(_,j)=>doc.context.lookup(contents.get(j))):[contents];
+      if(!streams.length||streams.some(stream=>!(stream instanceof PDFRawStream)))return '';
+      // Some bank statements end with a blank page containing only clipping commands.
+      // Image-only or otherwise unrecognized pages still require manual review.
+      if(!text){
+        try{
+          const allowed=new Set(['q','Q','BT','ET','Td','w','J','j','M','d','m','l','h','W','W*','n','[]']);
+          for(const stream of streams){
+            const ops=Buffer.from(decodePDFRawStream(stream).decode()).toString('ascii')
+              .replace(/[-+]?(?:\d*\.\d+|\d+)/g,' ').trim().split(/\s+/).filter(Boolean);
+            if(ops.some(op=>!allowed.has(op)))return '';
+          }
+        }catch{return '';}
+      }
+      const hash=crypto.createHash('sha256').update(text);
+      for(const stream of streams)hash.update(stream.getContents());
+      return hash.digest('hex');
+    });
+  }
+  const expected=[];
+  for(const file of files){
+    const pages=await signatures(file);
+    if(!pages.length||pages.some(p=>!p))return false;
+    expected.push(...pages);
+  }
+  const actual=await signatures(output);
+  if(actual.some(p=>!p)||actual.length!==expected.length)return false;
+  // Originals must appear in the same account and document order as the unification.
+  if(actual.some((page,index)=>page!==expected[index]))return false;
+  return true;
+}
+module.exports={verifyExistingMerge,analyzeDailyBatch,approveDailySheet,runDailyMergeBatch,finalizeDailyBatch,cancelDailyBatch,indexAccountPdf,inspectPdfCandidate,inspectDailySource,normalizeAccount,findGrossGuidance,findBalanceGuidance};

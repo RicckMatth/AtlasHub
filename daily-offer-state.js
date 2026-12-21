@@ -15,8 +15,16 @@ async function inspectOfferNow(batch){
   try{paths=offerPaths(batch);}catch{return {state:'unavailable'};}
   try{
     const output=await fs.promises.stat(paths.output).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
-    if(output?.isFile())return {state:'completed',output:paths.output};
-    const items=[...(batch.snapshots||[]),...(batch.extras||[])];
+    if(output?.isFile()){
+      if(!batch.archiveOnly)return {state:'completed',output:paths.output};
+      if(output.size!==batch.outputSnapshot?.size||output.mtimeMs!==batch.outputSnapshot?.mtimeMs)return {state:'changed'};
+    }else if(batch.archiveOnly)return {state:'changed'};
+    if(batch.discovery){
+      const current=await require('./daily-bank-watcher').listIncomingFiles(batch.root);
+      const expected=batch.discovery.map(x=>x.file).sort();
+      if(current.length!==expected.length||current.some((f,i)=>f!==expected[i]))return {state:'changed'};
+    }
+    const items=[...(batch.snapshots||[]),...(batch.extras||[]),...(batch.discovery||[])];
     for(let i=0;i<items.length;i+=16){
       const results=await Promise.all(items.slice(i,i+16).map(async item=>{
         try{

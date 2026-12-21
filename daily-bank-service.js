@@ -34,7 +34,8 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
       });
       const [year,month,day]=batch.date.split('-');
       const query={date:day+'/'+month+'/'+year,files:String(batch.files.length),pairs:String(batch.pairs),
-        output:day+'.'+month+'.pdf',extras:String(batch.extras?.length||0),unreadable:String(batch.unreadableCount||0)};
+        output:day+'.'+month+'.pdf',extras:String(batch.extras?.length||0),unreadable:String(batch.unreadableCount||0),
+        archiveOnly:batch.archiveOnly?'1':'0',review:JSON.stringify((batch.review||[]).slice(0,50)),inferred:String(batch.inferred?.length||0),pending:(batch.pendingDates||[]).map(d=>d.split('-').reverse().join('/')).join(', ')};
       popup.loadFile(path.join(__dirname,'renderer','daily-offer.html'),{query}).catch(()=>finish('invalidated'));
       timer=setInterval(async()=>{
         if(checking||settled)return;
@@ -60,7 +61,7 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     updateConfig(c=>{c.dailyBankProcessed=[hash,...(c.dailyBankProcessed||[]).filter(x=>x!==hash)].slice(0,100);});
   }
   const watcher=createDailyWatcher({
-    inspect:bank.inspectDailySource,processed,getRoot:getDailyRoot,
+    inspect:bank.inspectDailySource,verifyExisting:bank.verifyExistingMerge,processed,getRoot:getDailyRoot,
     onStatus:state=>{const win=getWindow();if(win&&!win.isDestroyed())win.webContents.send('daily-bank-status',state);},
     onOffer:async batch=>{
       const win=getWindow();if(!win||win.isDestroyed()||offering)return false;
@@ -93,9 +94,9 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
           reportOfferState('watching','O lote mudou antes da unificação. A pasta será verificada novamente.');
           return current.state==='completed'?'dismissed':'invalidated';
         }
-        const {runDailyPipeline}=require('./daily-bank-pipeline');
+        const {runDailyPipeline,archiveExistingBatch}=require('./daily-bank-pipeline');
         const emit=state=>{if(!win.isDestroyed())win.webContents.send('daily-bank-pipeline',state);};
-        const result=await runDailyPipeline({root:batch.root||DAILY_ROOT,batch,bank,emit,remember:rememberUnified});
+        const result=await (batch.archiveOnly?archiveExistingBatch:runDailyPipeline)({root:batch.root||DAILY_ROOT,batch,bank,emit,remember:rememberUnified});
         if(!result.error)markProcessed([...batch.snapshots,...(batch.extras||[])]);
         return 'dismissed';
       }finally{if(release)await release();offering=false;}
