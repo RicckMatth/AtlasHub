@@ -88,6 +88,8 @@
       }
       say('Analisando PDF e planilha…');
       const p=await api.prepare(mode,month,book,name);if(id!==generation)return;
+      const verifiedBytes=await api.pdf(p.token);if(id!==generation)return;
+      pdfBytes=verifiedBytes;sendPdf();
       plan=p;drawPlan();
     }catch(e){if(id===generation){plan=null;$('arrec-run').disabled=true;say(e.message);}}
   }
