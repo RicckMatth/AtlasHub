@@ -31,7 +31,7 @@
       const title=document.createElement('b');title.textContent=pdf.name;
       const sub=document.createElement('small');sub.textContent=(pdf.date?pdf.date.split('-').reverse().join('/')+' · ':'')+(statuses[pdf.status]||pdf.status);
       b.append(title,sub);if(pdf.error){const err=document.createElement('small');err.textContent=pdf.error;b.append(err);}
-      b.disabled=run||pdf.status==='revisar'||!state.selectedBook;b.onclick=()=>select(pdf.name);wrap.append(b);
+      b.disabled=run;b.onclick=()=>select(pdf.name);wrap.append(b);
     }
   }
   async function load(book){
@@ -72,14 +72,23 @@
     say(plan.status==='divergente'?'Há valores divergentes. Nenhuma célula será alterada.':plan.status==='preenchido'?'Demonstrativos já preenchidos.':'Prévia pronta. GR e totais serão preservados.');
   }
   async function select(name){
-    if(run||!state?.selectedBook)return;
-    const id=++generation;reset();selected=name;drawFiles();say('Analisando PDF e planilha…');
+    if(run||!state)return;
+    const id=++generation;reset();selected=name;drawFiles();
+    $('arrec-empty').hidden=true;$('arrec-compare').hidden=false;
+    $('arrec-sheet-title').textContent='Planilha';
+    say('Abrindo PDF…');
+    const mode=$('arrec-mode').value,month=+$('arrec-month').value,book=state.selectedBook;
+    const item=state.pdfs.find(p=>p.name===name);
     try{
-      const p=await api.prepare($('arrec-mode').value,+$('arrec-month').value,state.selectedBook,name);
-      if(id!==generation)return;
-      plan=p;drawPlan();
-      const bytes=await api.pdf(p.token);if(id!==generation)return;
+      const bytes=await api.viewPdf(mode,month,name);if(id!==generation)return;
       pdfBytes=bytes;sendPdf();
+      if(!book||item?.status==='revisar'){
+        $('arrec-sheet-title').textContent=book||'Selecione uma planilha';
+        say(item?.error||'Selecione uma planilha para comparar.');return;
+      }
+      say('Analisando PDF e planilha…');
+      const p=await api.prepare(mode,month,book,name);if(id!==generation)return;
+      plan=p;drawPlan();
     }catch(e){if(id===generation){plan=null;$('arrec-run').disabled=true;say(e.message);}}
   }
   $('arrec-launch').onclick=()=>{dialog.showModal();load();};

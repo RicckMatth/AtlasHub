@@ -135,6 +135,13 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     if(digest(bytes)!==p.pdfHash)throw new Error('O PDF foi alterado. Atualize a prévia.');
     return new Uint8Array(bytes);
   }
-  return {list,prepare,run,readPdf};
+  async function viewPdf(mode,month,name){
+    const ctx=await context(mode,month);
+    if(!basenameOnly(name,/\.pdf$/i)||!ctx.pdfList.includes(name))throw new Error('PDF inválido.');
+    const file=path.join(ctx.pdfs,name),stat=await fs.promises.stat(file);
+    if(stat.size>30*1024*1024)throw new Error('PDF excede o limite de 30 MB.');
+    return new Uint8Array(await fs.promises.readFile(file));
+  }
+  return {list,prepare,run,readPdf,viewPdf};
 }
 module.exports={createArrecadacaoService,executeExcel,monthFolder,DEFAULT_TEST};

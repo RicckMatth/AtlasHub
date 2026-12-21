@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('arrecAutomation',{
   list:(mode,month,book)=>ipcRenderer.invoke('arrec-automation-list',mode,month,book),
   prepare:(mode,month,book,pdf)=>ipcRenderer.invoke('arrec-automation-prepare',mode,month,book,pdf),
   pdf:token=>ipcRenderer.invoke('arrec-automation-pdf',token),
+  viewPdf:(mode,month,name)=>ipcRenderer.invoke('arrec-automation-view-pdf',mode,month,name),
   run:token=>ipcRenderer.invoke('arrec-automation-run',token),
   chooseRoot:()=>ipcRenderer.invoke('arrec-automation-root'),
   onProgress:fn=>ipcRenderer.on('arrec-automation-progress',(_,data)=>fn(data))

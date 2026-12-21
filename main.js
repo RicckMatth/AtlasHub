@@ -133,6 +133,7 @@ ipcMain.handle('choose-financial-root',async event=>{
 });
 ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>arrecAutomation.list(mode,month,book));
 ipcMain.handle('arrec-automation-prepare',async(_,mode,month,book,pdf)=>arrecAutomation.prepare(mode,month,book,pdf));
+ipcMain.handle('arrec-automation-view-pdf',async(_,mode,month,name)=>arrecAutomation.viewPdf(mode,month,name));
 ipcMain.handle('arrec-automation-pdf',async(_,token)=>arrecAutomation.readPdf(token));
 ipcMain.handle('arrec-automation-run',async(event,token)=>arrecAutomation.run(token,data=>{
   if(!event.sender.isDestroyed())event.sender.send('arrec-automation-progress',data);

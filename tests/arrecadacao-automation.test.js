@@ -63,6 +63,8 @@ test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
       calls++;assert.equal(plan.writes.length,17);emit({stage:'cell',address:'C11'});return {backup:'backup'};
     }});
     const listed=await svc.list('test',12);assert.equal(listed.pdfs[0].status,'pendente');
+    assert.ok((await svc.viewPdf('test',12,'16.12.2026.pdf')).length);
+    await assert.rejects(()=>svc.viewPdf('test',12,'../16.12.2026.pdf'),/inválido/);
     const plan=await svc.prepare('test',12,name,'16.12.2026.pdf');
     assert.ok((await svc.readPdf(plan.token)).length);
     fs.appendFileSync(file,Buffer.from([0]));
