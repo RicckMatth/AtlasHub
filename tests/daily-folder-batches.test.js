@@ -14,6 +14,21 @@ test('investimento mensal em pasta errada acompanha a corrente mais recente da c
   assert.deepEqual(plans[0].inferred,['61980']);assert.equal(plans[0].files[1],'/17.12/i.pdf');
   assert.equal(pending[0].date,'2026-12-17');
 });
+test('informa as origens completas de todos os grupos, inclusive pendentes e pastas com nomes iguais',()=>{
+  const files=[
+    record('/financeiro/17.12/c.pdf','corrente','2026-12-17'),
+    record('/financeiro/extratos/18.12/c.pdf','corrente','2026-12-18'),
+    record('/financeiro/18.12/i.pdf','aplicação'),
+    record('/financeiro/17.12/extra.pdf','aplicação','','37001')
+  ];
+  const {plans,groups}=buildFolderBatches(files);
+  assert.equal(plans[0].groups.length,3);
+  const selected=groups.find(g=>g.date==='2026-12-18');
+  assert.deepEqual(selected.documents.map(d=>d.folder),['/financeiro/extratos/18.12','/financeiro/18.12']);
+  assert.equal(selected.documents[1].inferred,true);
+  assert.equal(groups.find(g=>g.date==='2026-12-17').state,'pending');
+  assert.equal(groups.find(g=>g.state==='unassigned').documents[0].name,'extra.pdf');
+});
 test('não reutiliza investimento, não escolhe duplicados e respeita data explícita',()=>{
   const c=record('/c','corrente','2026-12-18'),a=record('/a','aplicação'),b=record('/b','aplicação');
   assert.equal(buildFolderBatches([c,a,b]).plans.length,0);

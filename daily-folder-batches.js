@@ -34,9 +34,12 @@ function buildFolderBatches(files){
   for(const f of investments){const key=account(f),list=investByAccount.get(key)||[];list.push(f);investByAccount.set(key,list);}
   const latestByAccount=new Map();
   for(const date of dates)for(const key of currentByDate.get(date).keys())if(!latestByAccount.has(key))latestByAccount.set(key,date);
-  const plans=[],pending=[];
+  const plans=[],pending=[],groups=[],assigned=new Set();
+  const describe=(f,inferred=false)=>({account:f.accountKey||'',kind:f.kind,
+    folder:path.dirname(f.file),name:path.basename(f.file),inferred});
   for(const date of dates){
     const selected=[],inferred=[],issues=[],review=[];
+    const documents=[...currentByDate.get(date).values()].flat().map(f=>{assigned.add(f);return describe(f);});
     for(const [key,cs] of currentByDate.get(date)){
       const accountKey=cs[0].accountKey;
       if(!accountOrder.has(accountKey)){issues.push(accountKey+': conta fora da ordem padrão');continue;}
@@ -50,10 +53,12 @@ function buildFolderBatches(files){
         inv=undated[0];inferred.push(accountKey);
       }
       if(!inv){issues.push(accountKey+': '+(undated.length>1?'investimentos ambíguos':'investimento ausente'));continue;}
-      selected.push(cs[0],inv);
+      selected.push(cs[0],inv);assigned.add(inv);
+      documents.push(describe(inv,!inv.date));
       const sourceFolder=f=>path.basename(path.dirname(f.file));
       review.push({account:accountKey,currentFolder:sourceFolder(cs[0]),investmentFolder:sourceFolder(inv),inferred:!inv.date});
     }
+    groups.push({date,state:issues.length?'pending':'ready',issues,documents});
     if(issues.length){pending.push({date,issues});continue;}
     if(!selected.length)continue;
     // The merger uses the same default account order, with current before investment.
@@ -70,6 +75,9 @@ function buildFolderBatches(files){
       inferred,review,pairs:selected.length/2,fingerprint:fingerprint(selected),folderMode:true,
       pendingDates:dates.filter(d=>d!==date)});
   }
-  return {plans,pending};
+  const unassigned=files.filter(f=>['corrente','aplicação'].includes(f.kind)&&!assigned.has(f)).map(f=>describe(f));
+  if(unassigned.length)groups.push({date:'',state:'unassigned',issues:[],documents:unassigned});
+  for(const plan of plans)plan.groups=groups;
+  return {plans,pending,groups};
 }
 module.exports={dayDirectoryName,incomingDayDirectories,buildFolderBatches};

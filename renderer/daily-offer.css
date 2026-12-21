@@ -27,3 +27,16 @@ button:hover{filter:brightness(.95)}button:focus-visible{outline:2px solid #2884
 #review{margin-top:12px;color:#315843;font-size:12px}
 #review summary{cursor:pointer;font-weight:650}
 #review ul{padding-left:18px;margin:7px 0;line-height:1.5}
+
+#origins{padding:12px 0 0;margin-top:12px;border-top:1px solid #dbe5dd}
+.origin-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.origin-heading span{font-size:11px;color:#52665b}
+#origins>p{font-size:12px;margin:5px 0 9px}
+.origin-group{border:1px solid #d2e0d5;border-radius:10px;background:#f4f8f3;margin:7px 0;padding:9px 11px}
+.origin-group>summary{cursor:pointer;font-size:12px;font-weight:700;color:#215c47}
+.origin-folder{margin:9px 0 0;padding:8px 10px;background:white;border:1px solid #dbe5dd;border-radius:8px;display:grid;gap:4px}
+.origin-path{font-size:12px;overflow-wrap:anywhere;color:#254d39}
+.origin-folder small,.origin-files{font-size:11px;color:#52665b}
+.origin-files summary{cursor:pointer}
+.origin-files ul{padding-left:16px;margin:5px 0;overflow-wrap:anywhere}
+.origin-warning{font-size:11px;color:#80551a;margin-top:8px;overflow-wrap:anywhere}
