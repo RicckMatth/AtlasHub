@@ -16,11 +16,17 @@
     plan=null;selected='';pdfBytes=null;armed=false;message('arrec-pdf-clear');
     $('arrec-compare').hidden=true;$('arrec-empty').hidden=false;$('arrec-run').disabled=true;
     $('arrec-run').textContent='Preencher planilha';$('arrec-rows').replaceChildren();$('arrec-totals').replaceChildren();
+    $('arrec-verification-totals').replaceChildren();
+    $('arrec-verification').classList.remove('is-good','is-bad');$('arrec-verification').classList.add('is-pending');
+    $('arrec-verification-icon').textContent='…';$('arrec-verification-title').textContent='Aguardando análise';
+    $('arrec-verification-detail').textContent='Selecione um PDF e uma planilha para conferir os totais antes de gravar.';
     $('arrec-progress').value=0;$('arrec-log').replaceChildren();
   }
   function log(s){const li=document.createElement('li');li.textContent=s;$('arrec-log').append(li);}
   function busy(value){
     run=value;
+    dialog.classList.toggle('is-running',value);
+    $('arrec-run').setAttribute('aria-busy',String(value));
     for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload'])$(id).disabled=value;
     $('arrec-pdfs').querySelectorAll('button').forEach(b=>b.disabled=value);
   }
@@ -67,6 +73,33 @@
       if(t.current===t.expected){val.textContent+=' =';val.className='arrec-good';}
       else if(plan.status==='divergente'){val.textContent+=' · conferir total';val.className='arrec-bad';}
       line.append(label,val);totals.append(line);
+    }
+    const summary=$('arrec-verification'),pdfCloses=plan.totals.every(t=>t.planned===t.expected),
+      exact=plan.totals.filter(t=>t.current===t.expected).length;
+    summary.classList.toggle('is-good',plan.status==='preenchido');
+    summary.classList.toggle('is-bad',plan.status==='divergente');
+    summary.classList.toggle('is-pending',plan.status!=='preenchido'&&plan.status!=='divergente');
+    $('arrec-verification-icon').textContent=plan.status==='divergente'?'!':plan.status==='preenchido'?'✓':'≈';
+    $('arrec-verification-title').textContent=plan.status==='divergente'?'Há divergência na planilha':
+      plan.status==='preenchido'?'Totais conferidos com o PDF':
+      'PDF confere · planilha aguardando preenchimento';
+    $('arrec-verification-detail').textContent=plan.status==='divergente'
+      ?'Nenhuma célula será alterada. Confira os totais sinalizados e preserve as fórmulas existentes.'
+      :plan.status==='preenchido'
+        ?'Os quatro totais do Excel são iguais aos do PDF, sem diferença de centavos.'
+        :plan.status==='conferir'
+          ?'O PDF fecha. O Excel será recalculado e os quatro totais serão validados antes de salvar.'
+          :pdfCloses
+            ?'A soma dos demonstrativos do PDF fecha. Os totais do Excel serão conferidos após o preenchimento, antes de salvar.'
+            :'O total dos demonstrativos não confere. A execução ficará bloqueada.';
+    const cards=$('arrec-verification-totals');cards.replaceChildren();
+    for(const t of plan.totals){
+      const card=document.createElement('div');card.className='arrec-check-card '+(t.current===t.expected?'is-good':plan.status==='divergente'?'is-bad':'is-pending');
+      card.dataset.address=t.address;
+      const title=document.createElement('small');title.textContent=t.id==='credito'?'Crédito':t.id==='repasses'?'Repasses':t.id==='receitas'?'Receitas':'Total geral';
+      const compare=document.createElement('strong');compare.textContent=(t.planned===t.expected?'✓ ':'! ')+'PDF '+money(t.expected);
+      const actual=document.createElement('span');actual.textContent='Célula '+money(t.current);
+      card.append(title,compare,actual);cards.append(card);
     }
     const enabled=(['pendente','parcial'].includes(plan.status)&&plan.writes.length>0)||plan.status==='conferir';
     $('arrec-run').textContent=plan.status==='conferir'?'Conferir totais no Excel':'Preencher planilha';
@@ -117,15 +150,29 @@
         line.lastChild.textContent='PDF '+money(total.expected)+' | Célula '+money(e.cents)+' = ✓ Conferido';
         line.lastChild.className='arrec-good';
       }
+      const card=[...$('arrec-verification-totals').children].find(node=>node.dataset.address===e.address);
+      if(card){card.className='arrec-check-card is-good';card.lastChild.textContent='Célula '+money(e.cents)+' · ✓ Conferido';}
+      $('arrec-verification-title').textContent='Conferindo os quatro totais no Excel';
+      $('arrec-verification-detail').textContent='A gravação só será concluída se crédito, repasses, receitas e total geral coincidirem com o PDF.';
     }
   });
   $('arrec-run').onclick=async()=>{
     if(run||!plan||(!plan.writes.length&&plan.status!=='conferir'))return;
-    if(!armed){armed=true;$('arrec-run').textContent='Confirmar gravação';say('Confirme para salvar '+state.selectedBook+'. Feche esta planilha no Excel antes de continuar.');return;}
+    if(!armed){
+      armed=true;
+      const checkingOnly=plan.status==='conferir';
+      $('arrec-run').textContent=checkingOnly?'Confirmar conferência':'Confirmar gravação';
+      say(checkingOnly?'Confirme para recalcular e conferir os totais sem alterar os demonstrativos. Feche a planilha no Excel antes de continuar.':
+        'Confirme para preencher os demonstrativos e conferir os totais. Feche a planilha no Excel antes de continuar.');
+      return;
+    }
     busy(true);$('arrec-run').disabled=true;armed=false;
     try{
       const result=await api.run(plan.token);
       say('✓ Planilha salva. Backup em '+result.backup);log('Backup: '+result.backup);
+      $('arrec-verification').classList.remove('is-pending','is-bad');$('arrec-verification').classList.add('is-good');
+      $('arrec-verification-icon').textContent='✓';$('arrec-verification-title').textContent='Planilha salva · quatro totais conferidos';
+      $('arrec-verification-detail').textContent='O valor do crédito, repasses, receitas e total geral bateu exatamente com o PDF. Backup criado em '+result.backup;
       $('arrec-progress').value=$('arrec-progress').max;$('arrec-run').textContent='Concluído';
       plan=null;busy(false);
       const book=state.selectedBook;
@@ -136,7 +183,11 @@
       } catch {log('Planilha salva. Atualize a lista para consultar o novo estado.');}
     }catch(e){
       // The Excel writer works on a temporary copy. Discard its visual progress on failure.
+      const checkingOnly=plan?.status==='conferir';
       if(plan)drawPlan();
+      $('arrec-verification').classList.remove('is-good','is-pending');$('arrec-verification').classList.add('is-bad');
+      $('arrec-verification-icon').textContent='!';$('arrec-verification-title').textContent=checkingOnly?'Conferência interrompida · totais não confirmados':'Gravação cancelada · totais não confirmados';
+      $('arrec-verification-detail').textContent=e.message;
       say(e.message);log(e.message);plan=null;busy(false);
       $('arrec-run').textContent='Atualize a prévia';$('arrec-run').disabled=true;
     }

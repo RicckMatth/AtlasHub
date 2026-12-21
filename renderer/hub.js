@@ -377,14 +377,20 @@
   async function showMergeComparison(result){
     const frame=$('bankComparisonFrame'),status=$('bankComparisonStatus'),open=$('openMergedResult');
     $('bankSetup').hidden=true;$('bankSetupFooter').hidden=true;$('bankReview').hidden=true;$('bankComplete').hidden=true;$('bankComparison').hidden=false;
-    $('bankComparisonSummary').textContent=`${result.accepted.length} pares unidos · ${result.skipped.length} pulados · ${result.mergedPdf}`;
-    status.textContent='Preparando a comparação dos pares…';
+    const currentOnly=result.accepted.filter(item=>item.files.length===1).length;
+    const completePairs=result.accepted.filter(item=>item.files.length===2).length;
+    $('bankComparisonSummary').textContent=`${completePairs} pares · ${currentOnly} somente corrente · ${result.skipped.length} pulados · ${result.mergedPdf}`;
+    const archive=result.archive;
+    const archiveNote=archive?(archive.moved?` · ${archive.moved} original(is) movido(s) para ${archive.destination}.`:
+      archive.failed?.length?' · Os originais não foram movidos para RASCUNHO.':' · Nenhum original precisava ser movido.'):'';
+    status.textContent='Preparando a comparação dos extratos…'+archiveNote;
     let active=true,opened=false,bytes=null,timer;
     const openResult=async()=>{try{await window.atlas.openMergePreview(result.previewId)}catch(e){toast(e.message||'Não foi possível abrir o PDF.',true)}};
     open.onclick=openResult;
     const openOnce=()=>{
       if(!active||opened)return;opened=true;void openResult();
     };
+    let cleanupAsked=false;
     const offerArchive=()=>{if(result.archiveToken)void window.atlas.archiveDailyBank(result.archiveToken).then(report=>{
         if(report.cancelled)return;
         const failed=report.failed||[];
@@ -392,16 +398,30 @@
       }).catch(error=>toast('PDF salvo. Arquivamento: '+error.message,true));
       else if(result.archiveWarning)toast(result.archiveWarning,true);
     };
-    const failed=()=>{if(!active)return;clearTimeout(timer);status.textContent='PDF gerado. A prévia não pôde ser carregada. Use o botão para abrir o arquivo novamente.';openOnce()};
+    const offerEmptyFolderCleanup=()=>{
+      if(cleanupAsked||!archive?.cleanupToken)return;
+      cleanupAsked=true;
+      void window.atlas.confirmDeleteEmptyDailyFolders(archive.cleanupToken).then(report=>{
+        if(report.deleted?.length)toast(report.deleted.length+' pasta(s) de origem vazia(s) removida(s).');
+        else if(report.kept?.length)toast(report.kept.length+' pasta(s) vazia(s) mantida(s).');
+        if(report.failed?.length)toast('Algumas pastas não puderam ser removidas. Confira o acesso e se continuam vazias.',true);
+      }).catch(error=>toast('Os PDFs foram movidos. Não foi possível confirmar as pastas vazias: '+error.message,true));
+    };
+    const failed=()=>{if(!active)return;clearTimeout(timer);status.textContent='PDF gerado. A prévia não pôde ser carregada. Use o botão para abrir o arquivo novamente.'+archiveNote;openOnce();offerEmptyFolderCleanup()};
     const receive=event=>{
       if(!active||event.source!==frame.contentWindow)return;
       if(event.data?.type==='atlas-preview-ready'&&bytes){frame.contentWindow.postMessage({type:'atlas-preview-init',bytes,pairs:result.previewPairs},'*',[bytes]);bytes=null;}
-      if(event.data?.type==='atlas-preview-rendered'){clearTimeout(timer);status.textContent='Compare os extratos lado a lado. Use a lista para navegar entre os pares.';openOnce();}
+      if(event.data?.type==='atlas-preview-rendered'){
+        clearTimeout(timer);
+        status.textContent='PDF conferido. Compare os extratos lado a lado.'+archiveNote+
+          (archive?.failed?.length?' Não movidos: '+archive.failed.map(item=>item.name+' ('+item.error+')').join('; '):'');
+        openOnce();offerEmptyFolderCleanup();
+      }
       if(event.data?.type==='atlas-preview-error')failed();
     };
     window.addEventListener('message',receive);
     stopMergePreview=()=>{active=false;clearTimeout(timer);window.removeEventListener('message',receive);frame.src='about:blank';window.atlas.releaseMergePreview(result.previewId);stopMergePreview=()=>{}};
-    offerArchive();
+    if(!result.archive)offerArchive();
     try{
       const data=await window.atlas.readMergePreview(result.previewId);if(!active)return;
       bytes=data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength);

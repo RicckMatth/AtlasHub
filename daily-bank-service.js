@@ -1,8 +1,9 @@
 const fs=require('fs'),path=require('path');
 const {inspectOffer,acquireOfferLock}=require('./daily-offer-state');
+const {archiveUnifiedSources}=require('./daily-bank-pipeline');
 const {DAILY_ROOT,monthName,dayFolder,validDate,inside,isIncomingSource,archiveRootForOutput,archiveSources,createDailyWatcher,fingerprint}=require('./daily-bank-watcher');
 module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,config,saveConfig,getWindow,getDailyRoot,rememberUnified=()=>{}}){
-  const archives=new Map();let offering=false,activeOffer=null;
+  const archives=new Map(),emptyFolderReviews=new Map();let offering=false,activeOffer=null;
   function showOffer(batch){
     return new Promise(resolve=>{
       const {screen}=require('electron');
@@ -63,6 +64,13 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     if(win&&!win.isDestroyed())win.webContents.send('daily-bank-status',{state,enabled:true,message});
   }
   function updateConfig(fn){const c=config();fn(c);saveConfig(c);}
+  function queueEmptyFolderReview(root,folders){
+    if(!folders?.length)return '';
+    const token=require('crypto').randomUUID();
+    emptyFolderReviews.set(token,{root,folders:[...folders]});
+    while(emptyFolderReviews.size>30)emptyFolderReviews.delete(emptyFolderReviews.keys().next().value);
+    return token;
+  }
   function processed(){return config().dailyBankProcessed||[];}
   function markProcessed(files){
     const hash=fingerprint(files);
@@ -106,6 +114,8 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
         const {runDailyPipeline,archiveExistingBatch}=require('./daily-bank-pipeline');
         const emit=state=>{if(!win.isDestroyed())win.webContents.send('daily-bank-pipeline',state);};
         const result=await (batch.archiveOnly?archiveExistingBatch:runDailyPipeline)({root:batch.root||DAILY_ROOT,batch,bank,emit,remember:rememberUnified});
+        result.cleanupToken=queueEmptyFolderReview(batch.root||DAILY_ROOT,result.emptyFolders);
+        if(result.cleanupToken&&!win.isDestroyed())win.webContents.send('daily-bank-empty-folders',result.cleanupToken);
         if(!result.error)markProcessed([...batch.snapshots,...(batch.extras||[])]);
         return 'dismissed';
       }finally{if(release)await release();offering=false;}
@@ -119,8 +129,16 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     if(!output||!sourcePaths.length)return publicResult;
     try{
       const files=sourcePaths.map(file=>{const stat=fs.statSync(file);return {file,size:stat.size,mtimeMs:stat.mtimeMs};});
-      if(files.every(f=>isIncomingSource(dailyRoot,f.file)))markProcessed(files);
-      if(!archiveRootForOutput(dailyRoot,output)||!files.every(f=>isIncomingSource(dailyRoot,f.file)))return publicResult;
+      if(files.every(f=>isIncomingSource(dailyRoot,f.file,true))){
+        if(validDate(result.date)){
+          const archive=await archiveUnifiedSources({root:dailyRoot,output,date:result.date,sourcePaths});
+          if(!archive.failed.length)markProcessed(files);
+          archive.cleanupToken=queueEmptyFolderReview(dailyRoot,archive.emptyFolders);
+          return {...publicResult,archive};
+        }
+        markProcessed(files);
+      }
+      if(!archiveRootForOutput(dailyRoot,output)||!files.every(f=>isIncomingSource(dailyRoot,f.file,true)))return publicResult;
       const token=require('crypto').randomUUID();archives.set(token,{output,files,date:validDate(result.date)?result.date:''});
       while(archives.size>8)archives.delete(archives.keys().next().value);
       return {...publicResult,archiveToken:token};
@@ -162,6 +180,35 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     }else return {cancelled:true};
     const results=await archiveSources(dailyRoot,batch.output,batch.files,destination);
     return {destination,moved:results.filter(x=>x.moved).length,failed:results.filter(x=>!x.moved).map(x=>({name:path.basename(x.file),error:x.error}))};
+  });
+  ipcMain.handle('daily-bank-delete-empty-folders',async(event,token)=>{
+    const review=emptyFolderReviews.get(String(token));
+    if(!review)throw new Error('A confirmação das pastas vazias expirou.');
+    emptyFolderReviews.delete(String(token));
+    const folders=[];
+    for(const dir of review.folders){
+      try{
+        const stat=await fs.promises.lstat(dir);
+        if(stat.isDirectory()&&!stat.isSymbolicLink()&&(await fs.promises.readdir(dir)).length===0)folders.push(dir);
+      }catch(error){if(error.code!=='ENOENT')throw error;}
+    }
+    if(!folders.length)return {deleted:[],failed:[],cancelled:false};
+    const win=BrowserWindow.fromWebContents(event.sender);
+    const options={type:'question',title:'Pastas de origem vazias',
+      message:folders.length===1?'O PDF original foi movido e esta pasta ficou vazia. Deseja apagá-la?':'Os PDFs originais foram movidos e '+folders.length+' pastas ficaram vazias. Deseja apagá-las?',
+      detail:folders.join('\n'),buttons:['Apagar pastas vazias','Manter pastas'],defaultId:1,cancelId:1,noLink:true};
+    const answer=win?await dialog.showMessageBox(win,options):await dialog.showMessageBox(options);
+    if(answer.response!==0)return {deleted:[],failed:[],cancelled:false,kept:folders};
+    const deleted=[],failed=[],root=await fs.promises.realpath(review.root);
+    for(const dir of folders){
+      try{
+        const real=await fs.promises.realpath(dir);
+        if(!inside(root,real))throw new Error('A pasta está fora do diretório monitorado.');
+        if((await fs.promises.readdir(real)).length)throw new Error('A pasta recebeu arquivos novos e não está vazia.');
+        await fs.promises.rmdir(real);deleted.push(real);
+      }catch(error){if(error.code!=='ENOENT')failed.push({folder:dir,error:error.message});}
+    }
+    return {deleted,failed,cancelled:false};
   });
   return {registerResult,start(){watcher.setEnabled(config().dailyBankEnabled!==false);watcher.start();},stop(){activeOffer?.cancel();watcher.stop();}};
 };

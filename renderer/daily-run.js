@@ -40,5 +40,13 @@
   }
   el('dailyRunClose').onclick=()=>{el('dailyRun').hidden=true;output='';};
   el('dailyRunOpen').onclick=async()=>{if(output)try{await window.atlas.openGeneratedPdf(output);}catch(error){el('dailyRunMessage').textContent=error.message;}};
+  window.atlas.onDailyBankEmptyFolders(token=>{
+    void window.atlas.confirmDeleteEmptyDailyFolders(token).then(report=>{
+      const count=report.deleted?.length||0;
+      if(count)el('dailyRunMessage').textContent=count+' pasta(s) de origem vazia(s) removida(s).';
+      else if(report.kept?.length)el('dailyRunMessage').textContent=report.kept.length+' pasta(s) vazia(s) mantida(s).';
+      if(report.failed?.length)el('dailyRunMessage').textContent='Algumas pastas não puderam ser removidas porque mudaram ou receberam arquivos.';
+    }).catch(error=>{el('dailyRunMessage').textContent='Não foi possível confirmar a remoção das pastas vazias: '+error.message;});
+  });
   window.atlas.onDailyBankPipeline(show);
 })();

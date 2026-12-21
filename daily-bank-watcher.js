@@ -105,8 +105,8 @@ async function digest(file){
   for await(const chunk of fs.createReadStream(file))hash.update(chunk);
   return hash.digest('hex');
 }
-async function archiveSources(root,output,sources,destination,onProgress=()=>{}){
-  const archiveRoot=archiveRootForOutput(root,output);
+async function archiveSources(root,output,sources,destination,onProgress=()=>{},archiveRootOverride=''){
+  const archiveRoot=archiveRootOverride?path.resolve(archiveRootOverride):archiveRootForOutput(root,output);
   if(!archiveRoot||!sources.length)throw new Error('O destino precisa estar na pasta mensal de extratos.');
   const realArchive=await secureDirectory(root,archiveRoot),realDest=await secureDirectory(root,destination);
   if(!samePath(path.dirname(realDest),realArchive))throw new Error('Escolha uma pasta de dia dentro de RASCUNHO.');

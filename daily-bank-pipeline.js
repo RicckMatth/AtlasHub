@@ -1,7 +1,58 @@
 // Daily workflow. Only files identified by the local monitor can enter this pipeline.
 const fs=require('fs'),path=require('path');
 const {moveBlockedDocuments}=require('./bank-extras');
-const {monthName,dayFolder,validDate,samePath,archiveSources,isIncomingSource}=require('./daily-bank-watcher');
+const {monthName,dayFolder,validDate,samePath,inside,archiveSources,isIncomingSource}=require('./daily-bank-watcher');
+
+async function emptySourceFolders(root,sources){
+  const realRoot=await fs.promises.realpath(root),empty=[];
+  for(const dir of new Set((sources||[]).map(item=>path.dirname(item.file)))){
+    try{
+      const real=await fs.promises.realpath(dir);
+      if(inside(realRoot,real)&&(await fs.promises.readdir(real)).length===0)empty.push(real);
+    }catch{/* A moved or disconnected source folder is not offered for deletion. */}
+  }
+  return empty;
+}
+
+async function archiveUnifiedSources({root,output,date,sourcePaths}){
+  if(!validDate(date)||!Array.isArray(sourcePaths)||!sourcePaths.length||sourcePaths.length>250)
+    throw new Error('Não foi possível confirmar a data ou os PDFs originais.');
+  const [year,month]=date.split('-');
+  if(year!=='2026'||path.extname(output).toLowerCase()!=='.pdf')
+    throw new Error('A data ou o nome do PDF não corresponde ao diretório financeiro.');
+  const realRoot=await fs.promises.realpath(root),monthPath=path.join(realRoot,monthName(+month));
+  await fs.promises.mkdir(monthPath,{recursive:true});
+  const monthDir=await fs.promises.realpath(monthPath);
+  if(!samePath(path.dirname(monthDir),realRoot)||path.basename(monthDir)!==monthName(+month))
+    throw new Error('Não foi possível confirmar a pasta mensal do extrato.');
+  const outputStat=await fs.promises.stat(output);
+  if(!outputStat.isFile())throw new Error('O PDF unificado ainda não está disponível.');
+  const draft=path.join(monthDir,'RASCUNHO');
+  await fs.promises.mkdir(draft,{recursive:true});
+  const realDraft=await fs.promises.realpath(draft);
+  if(!samePath(path.dirname(realDraft),monthDir))throw new Error('A pasta RASCUNHO está fora da pasta mensal.');
+  const destination=path.join(realDraft,dayFolder(date));
+  await fs.promises.mkdir(destination,{recursive:true});
+  const realDestination=await fs.promises.realpath(destination);
+  if(!samePath(path.dirname(realDestination),realDraft))throw new Error('A pasta do dia está fora de RASCUNHO.');
+  const snapshots=[];
+  for(const file of sourcePaths){
+    const real=await fs.promises.realpath(file),stat=await fs.promises.stat(real);
+    if(!stat.isFile()||!isIncomingSource(realRoot,real,true))
+      throw new Error('Um PDF original não está dentro da pasta diária monitorada.');
+    snapshots.push({file:real,size:stat.size,mtimeMs:stat.mtimeMs,identifiedOriginal:true});
+  }
+  const moves=await archiveSources(realRoot,output,snapshots,realDestination,()=>{},path.join(monthDir,'RASCUNHO'));
+  const parents=[...new Set(snapshots.map(item=>path.dirname(item.file)))];
+  const emptyFolders=[];
+  for(const dir of parents){
+    if(!samePath(dir,realRoot)&&inside(realRoot,dir)){
+      try{if((await fs.promises.readdir(dir)).length===0)emptyFolders.push(dir);}catch{}
+    }
+  }
+  return {destination:realDestination,moved:moves.filter(item=>item.moved).length,
+    failed:moves.filter(item=>!item.moved).map(item=>({name:path.basename(item.file),error:item.error})),emptyFolders};
+}
 
 async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
   const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.files.length,pairs:batch.pairs||0,currentOnly:batch.currentOnly||0,blocked:[]};
@@ -60,6 +111,7 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
       const failures=moves.filter(x=>!x.moved).map(x=>path.basename(x.file)+': '+x.error).join('; ');
       throw new Error('A movimentação foi parcial. Confira os arquivos antes de unificar. '+failures);
     }
+    report.emptyFolders=await emptySourceFolders(realRoot,batch.snapshots);
     const files=batch.snapshots.map(x=>path.join(realDest,x.archiveName||path.basename(x.file)));
     const allowed=new Set(files.map(x=>path.resolve(x)));
     progress('analyze','Originais organizados. Identificando os pares na ordem das contas…',{done:report.total,total:report.total});
@@ -79,7 +131,7 @@ async function runDailyPipeline({root,batch,bank,emit=()=>{},remember=()=>{}}){
     return {...report,error:error.message};
   }
 }
-module.exports={runDailyPipeline};
+module.exports={runDailyPipeline,archiveUnifiedSources,emptySourceFolders};
 
 async function archiveExistingBatch({root,batch,bank,emit=()=>{}}){
   const report={date:batch.date,sourceFolder:'',output:'',moved:0,total:batch.snapshots.length,pairs:batch.pairs,currentOnly:batch.currentOnly||0,blocked:[]};
@@ -120,6 +172,7 @@ async function archiveExistingBatch({root,batch,bank,emit=()=>{}}){
     const moves=await archiveSources(realRoot,report.output,batch.snapshots,dest,(done,total)=>progress('move','Arquivando originais conferidos…',{done,total}));
     report.moved=moves.filter(x=>x.moved).length;
     if(report.moved!==moves.length)throw new Error('Arquivamento parcial. Confira a pasta do dia antes de continuar.');
+    report.emptyFolders=await emptySourceFolders(realRoot,batch.snapshots);
     progress('complete','Unificado existente confirmado. Originais organizados.');
     return report;
   }catch(error){progress('error',error.message);return {...report,error:error.message};}

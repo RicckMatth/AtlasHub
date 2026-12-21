@@ -176,6 +176,11 @@
         <section class="arrec-preview">
           <div id="arrec-empty" class="arrec-empty">Selecione um PDF para ver a comparação.</div>
           <div id="arrec-compare" class="arrec-compare" hidden>
+            <section id="arrec-verification" class="arrec-verification" aria-live="polite">
+              <div class="arrec-verification-icon" id="arrec-verification-icon">✓</div>
+              <div class="arrec-verification-copy"><small>CONFERÊNCIA PRÉVIA</small><h3 id="arrec-verification-title">Analisando valores…</h3><p id="arrec-verification-detail"></p></div>
+              <div class="arrec-verification-totals" id="arrec-verification-totals"></div>
+            </section>
             <section class="arrec-pane"><h3>PDF original</h3><iframe id="arrec-pdf-frame" title="Prévia do resumo diário" src="atlas-pdf://viewer/arrec.html"></iframe></section>
             <section class="arrec-pane"><h3 id="arrec-sheet-title">Planilha</h3><div class="arrec-sheet-scroll"><table class="arrec-table"><thead><tr><th>Célula</th><th>Demonstrativo</th><th>Planilha</th><th>PDF</th><th>Estado</th></tr></thead><tbody id="arrec-rows"></tbody></table><div id="arrec-totals"></div></div></section>
           </div>

@@ -70,6 +70,7 @@ test('descobre pastas no financeiro e no diretório diário e oferece o lote por
     await w.scan({manual:true});assert.equal(offers.length,1);assert.equal(offers[0].date,'2026-12-18');
     const result=await runDailyPipeline({root:f.root,batch:offers[0],bank});
     assert.equal(result.error,undefined);assert.equal(result.moved,2);
+    assert.deepEqual(result.emptyFolders,[path.join(f.root,'18.12')]);
     assert.ok(fs.existsSync(path.join(result.sourceFolder,'6198-0 - conta investimento.pdf')));
     assert.ok(fs.existsSync(f.files[0].file));
   }finally{f.clean();}

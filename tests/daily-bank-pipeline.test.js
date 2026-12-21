@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('fs'),os=require('os'),path=require('path');
 const {PDFDocument,StandardFonts}=require('pdf-lib');
 const bank=require('../bank-automation');
-const {runDailyPipeline}=require('../daily-bank-pipeline');
+const {runDailyPipeline,archiveUnifiedSources}=require('../daily-bank-pipeline');
 const {buildBatch,monthName}=require('../daily-bank-watcher');
 async function fixture(){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-pipeline-'));
@@ -80,6 +80,24 @@ test('unifica corrente sem investimento, sozinha ou junto de um par',async()=>{
       assert.ok(fs.existsSync(result.output));
     }finally{f.clean();}
   }
+});
+test('arquiva originais do lote já unificado em RASCUNHO pela data e marca pastas vazias para confirmação',async()=>{
+  const parent=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-archive-after-merge-')),
+    root=path.join(parent,'04 - EXTRATOS - DIÁRIOS'),source=path.join(root,'18.12');
+  fs.mkdirSync(source,{recursive:true});
+  const originals=[path.join(source,'corrente.pdf'),path.join(source,'investimento.pdf')];
+  for(const file of originals)fs.writeFileSync(file,'original '+path.basename(file));
+  const month=path.join(root,monthName(12));fs.mkdirSync(month,{recursive:true});
+  const output=path.join(root,'18.12-unificado.pdf');fs.writeFileSync(output,'unificado');
+  try{
+    const result=await archiveUnifiedSources({root,output,date:'2026-12-18',sourcePaths:originals});
+    assert.equal(result.moved,2);assert.deepEqual(result.failed,[]);
+    assert.equal(result.destination,path.join(month,'RASCUNHO','18.12.2026'));
+    assert.deepEqual(result.emptyFolders,[source]);
+    assert.equal(fs.readdirSync(source).length,0);
+    assert.deepEqual(fs.readdirSync(result.destination).sort(),['corrente.pdf','investimento.pdf']);
+    assert.equal(fs.readFileSync(output,'utf8'),'unificado');
+  }finally{fs.rmSync(parent,{recursive:true,force:true});}
 });
 test('período corrente com datas diferentes não define data diária',async()=>{
   const f=await fixture();
