@@ -1,0 +1,76 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
+const XLSX=require('xlsx'),{PDFDocument,StandardFonts}=require('pdf-lib');
+const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,pdfSummary,readWorkbook}=require('../arrecadacao-reconcile');
+const {createArrecadacaoService}=require('../arrecadacao-service');
+const fmt=n=>(n/100).toFixed(2).replace('.',',');
+function fixture(){
+  const values=Object.fromEntries(fields.map(([id],i)=>[id,(i+1)*100]));
+  values.repasses=fields.slice(0,5).reduce((s,[id])=>s+values[id],0);
+  values.receitas=fields.slice(5).reduce((s,[id])=>s+values[id],0);
+  values.total=values.credito=values.repasses+values.receitas;
+  const lines=['RESUMO DIARIO DE ARRECADACAO','DATA DO CREDITO........ : 16/12/2026',
+    ...[...fields,...controls].map(([id,labels])=>labels[0]+'...... : '+fmt(values[id]))];
+  const rows=Array.from({length:45},()=>[]);
+  rows[5][1]='DATA';rows[5][2]=new Date(Date.UTC(2026,11,16))/86400000+25569;
+  const positions=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32];
+  fields.forEach(([id,labels,aliases],i)=>{rows[positions[i]-1][1]=aliases[0];});
+  const positionsTotal=[7,17,34,36];
+  controls.forEach(([id,labels,aliases],i)=>{rows[positionsTotal[i]-1][1]=aliases[0];});
+  rows[40][1]='GR';rows[40][2]='GR123';
+  const ws=XLSX.utils.aoa_to_sheet(rows),book=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book,ws,'ARRECADAÇÃO');
+  return {values,lines,book,ws};
+}
+async function writePdf(file,lines){
+  const doc=await PDFDocument.create(),page=doc.addPage([800,900]),font=await doc.embedFont(StandardFonts.Helvetica);
+  lines.forEach((line,i)=>page.drawText(line,{x:30,y:865-i*20,size:10,font}));
+  fs.writeFileSync(file,await doc.save());
+}
+test('lê valores e data do crédito, rejeita totais incorretos e datas inválidas',()=>{
+  const {lines,values}=fixture();const s=parseSummary(lines.join('\n'));
+  assert.equal(s.date,'2026-12-16');assert.equal(s.values.total,values.total);
+  assert.equal(parseMoney('1.234.567,89'),123456789);
+  assert.throws(()=>parseMoney('1,2'));
+  assert.throws(()=>parseSummary(lines.join('\n').replace('16/12/2026','31/02/2026')));
+  assert.throws(()=>parseSummary(lines.join('\n').replace('TOTAL (REPASSES + RECEITAS)...... : '+fmt(values.total),'TOTAL (REPASSES + RECEITAS)...... : 0,00')));
+});
+test('planeja apenas demonstrativos sem alterar GR, totais ou fórmulas',()=>{
+  const {book,ws,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
+  ws.C17={t:'n',f:'SUM(C11:C15)',v:0};
+  let plan=analyzeWorkbook(book,summary);
+  assert.equal(plan.status,'pendente');assert.equal(plan.writes.length,17);
+  assert.ok(plan.writes.every(w=>!['C7','C17','C34','C36','C41'].includes(w.address)));
+  assert.equal(ws.C17.f,'SUM(C11:C15)');assert.equal(ws.C41.v,'GR123');
+  ws.C11={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
+  ws.C11={t:'n',v:values.cnt/100};assert.equal(analyzeWorkbook(book,summary).status,'parcial');
+  fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
+  ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
+  assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
+  ws.C17={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
+  ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
+  ws.C7={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
+});
+test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-test-'));
+  try{
+    const books=path.join(root,'01 - ARRECADAÇÃO'),pdfs=path.join(root,'12 - DEZEMBRO');
+    fs.mkdirSync(books);fs.mkdirSync(pdfs);
+    const {book,lines}=fixture(),name='12- DEZEMBRO- ARREC.xls',file=path.join(books,name);
+    XLSX.writeFile(book,file,{bookType:'biff8'});const pdf=path.join(pdfs,'16.12.2026.pdf');await writePdf(pdf,lines);
+    assert.equal((await pdfSummary(pdf)).date,'2026-12-16');
+    let calls=0;
+    const svc=createArrecadacaoService({getFinancialRoot:async()=>'',testDefault:root,writer:async(plan,emit)=>{
+      calls++;assert.equal(plan.writes.length,17);emit({stage:'cell',address:'C11'});return {backup:'backup'};
+    }});
+    const listed=await svc.list('test',12);assert.equal(listed.pdfs[0].status,'pendente');
+    const plan=await svc.prepare('test',12,name,'16.12.2026.pdf');
+    assert.ok((await svc.readPdf(plan.token)).length);
+    fs.appendFileSync(file,Buffer.from([0]));
+    await assert.rejects(()=>svc.run(plan.token),/mudaram/);assert.equal(calls,0);
+    XLSX.writeFile(book,file,{bookType:'biff8'});
+    const fresh=await svc.prepare('test',12,name,'16.12.2026.pdf'),events=[];
+    await svc.run(fresh.token,e=>events.push(e));assert.equal(calls,1);assert.equal(events.at(-1).stage,'done');
+    fs.copyFileSync(pdf,path.join(pdfs,'duplicado.pdf'));
+    await assert.rejects(()=>svc.prepare('test',12,name,'16.12.2026.pdf'),/outro PDF/);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

@@ -10,7 +10,7 @@ function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
     if(url.hostname!=='viewer')return new Response('Not found',{status:404});
-    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css']};
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js']};
     let file=local[name]?path.join(__dirname,...local[name]):'';
     if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
     const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);
@@ -31,6 +31,7 @@ async function getPdfFolder(){const root=await getDailyRoot();return root?path.j
 async function requireFinancialRoot(){const root=await getFinancialRoot();if(!root)throw new Error('Pasta financeira indisponível. Selecione a pasta financeira em Financeiro.');return root;}
 const financeLibrary=require('./financeiro-library');
 const arrecadacaoLibrary=require('./arrecadacao-library');
+const arrecAutomation=require('./arrecadacao-service').createArrecadacaoService({getFinancialRoot,config});
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile,getPdfFolder});
 const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow,rememberUnified:rememberUnifiedPdf,getDailyRoot});
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
@@ -129,6 +130,21 @@ ipcMain.handle('choose-financial-root',async event=>{
   if(!(await fs.promises.stat(folder)).isDirectory())throw new Error('Selecione uma pasta válida.');
   const c=config();c.financialRoot=folder;saveConfig(c);detectedFinancialRoot='';financialPaths.invalidate();
   return true;
+});
+ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>arrecAutomation.list(mode,month,book));
+ipcMain.handle('arrec-automation-prepare',async(_,mode,month,book,pdf)=>arrecAutomation.prepare(mode,month,book,pdf));
+ipcMain.handle('arrec-automation-pdf',async(_,token)=>arrecAutomation.readPdf(token));
+ipcMain.handle('arrec-automation-run',async(event,token)=>arrecAutomation.run(token,data=>{
+  if(!event.sender.isDestroyed())event.sender.send('arrec-automation-progress',data);
+}));
+ipcMain.handle('arrec-automation-root',async event=>{
+  const win=BrowserWindow.fromWebContents(event.sender);
+  const options={title:'Selecionar pasta de testes de arrecadação',defaultPath:config().arrecTestRoot||String.raw`U:\Testes\Arrecadação`,properties:['openDirectory']};
+  const result=win?await dialog.showOpenDialog(win,options):await dialog.showOpenDialog(options);
+  if(result.canceled||!result.filePaths[0])return false;
+  const root=path.resolve(result.filePaths[0]);
+  if(!(await fs.promises.stat(root)).isDirectory())throw new Error('Pasta inválida.');
+  const c=config();c.arrecTestRoot=root;saveConfig(c);return true;
 });
 ipcMain.handle('arrecadacao-list',async(_,refresh)=>{
   const root=await getFinancialRoot(refresh===true);

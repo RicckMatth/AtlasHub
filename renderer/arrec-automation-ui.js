@@ -1,0 +1,122 @@
+(()=>{
+  const api=window.arrecAutomation,$=id=>document.getElementById(id);
+  if(!api||!$('arrec-dialog'))return;
+  const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
+  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false;
+  const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const say=s=>{$('arrec-message').textContent=s;};
+  const message=(type,extra={})=>frame.contentWindow?.postMessage({type,...extra},'*');
+  const sendPdf=()=>{if(pdfBytes)message('arrec-pdf-data',{bytes:pdfBytes});};
+  window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='arrec-pdf-ready')sendPdf();});
+  frame.addEventListener('load',()=>message('arrec-pdf-ping'));
+  months.forEach((m,i)=>$('arrec-month').add(new Option(m,String(i+1))));
+  $('arrec-month').value=String(new Date().getMonth()+1);
+  function reset(){
+    plan=null;selected='';pdfBytes=null;armed=false;message('arrec-pdf-clear');
+    $('arrec-compare').hidden=true;$('arrec-empty').hidden=false;$('arrec-run').disabled=true;
+    $('arrec-run').textContent='Preencher planilha';$('arrec-rows').replaceChildren();$('arrec-totals').replaceChildren();
+    $('arrec-progress').value=0;$('arrec-log').replaceChildren();
+  }
+  function log(s){const li=document.createElement('li');li.textContent=s;$('arrec-log').append(li);}
+  function busy(value){
+    run=value;
+    for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload'])$(id).disabled=value;
+    $('arrec-pdfs').querySelectorAll('button').forEach(b=>b.disabled=value);
+  }
+  function drawFiles(){
+    const wrap=$('arrec-pdfs');wrap.replaceChildren();
+    for(const pdf of state?.pdfs||[]){
+      const b=document.createElement('button');b.className='arrec-file';b.type='button';b.setAttribute('aria-pressed',String(selected===pdf.name));
+      const title=document.createElement('b');title.textContent=pdf.name;
+      const sub=document.createElement('small');sub.textContent=(pdf.date?pdf.date.split('-').reverse().join('/')+' · ':'')+(statuses[pdf.status]||pdf.status);
+      b.append(title,sub);if(pdf.error){const err=document.createElement('small');err.textContent=pdf.error;b.append(err);}
+      b.disabled=run||pdf.status==='revisar'||!state.selectedBook;b.onclick=()=>select(pdf.name);wrap.append(b);
+    }
+  }
+  async function load(book){
+    const id=++generation;reset();state=null;drawFiles();$('arrec-list-status').textContent='Buscando documentos…';say('Consultando pastas…');
+    $('arrec-root').hidden=$('arrec-mode').value!=='test';
+    try{
+      const s=await api.list($('arrec-mode').value,+$('arrec-month').value,book||'');if(id!==generation)return;
+      state=s;const selectBook=$('arrec-book');selectBook.replaceChildren(new Option('Selecione a planilha',''));
+      s.books.forEach(b=>selectBook.add(new Option(b,b)));selectBook.value=s.selectedBook||'';
+      $('arrec-folders').textContent='Planilhas: '+s.folders.books+'  |  PDFs: '+s.folders.pdfs;
+      const pending=s.pdfs.filter(p=>['pendente','parcial'].includes(p.status)).length;
+      $('arrec-list-status').textContent=!s.pdfsAvailable?'Pasta de PDFs indisponível.':s.pdfs.length+' documento(s) · '+pending+' pendente(s).';
+      drawFiles();say(s.bookError||(!s.booksAvailable?'Pasta de planilhas indisponível.':s.selectedBook?'Selecione um PDF.':'Selecione a planilha mensal.'));
+      const candidates=s.pdfs.filter(p=>['pendente','parcial'].includes(p.status));
+      if(s.selectedBook&&candidates.length===1)await select(candidates[0].name);
+    }catch(e){if(id===generation){say(e.message);$('arrec-list-status').textContent='Falha ao consultar as pastas.';}}
+  }
+  function cell(tr,s){const td=document.createElement('td');td.textContent=s;tr.append(td);return td;}
+  function drawPlan(){
+    $('arrec-empty').hidden=true;$('arrec-compare').hidden=false;
+    $('arrec-sheet-title').textContent=plan.sheet+' · '+plan.date.split('-').reverse().join('/');
+    const rows=$('arrec-rows');rows.replaceChildren();
+    for(const r of plan.rows){
+      const tr=document.createElement('tr');tr.dataset.address=r.address;
+      cell(tr,r.address);cell(tr,r.label);cell(tr,money(r.current));cell(tr,money(r.expected));cell(tr,r.conflict?'Divergente':r.current===r.expected?'✓':'Pendente');
+      if(r.current===r.expected)tr.className='written';rows.append(tr);
+    }
+    const totals=$('arrec-totals');totals.replaceChildren();
+    for(const t of plan.totals){
+      const line=document.createElement('div');line.className='arrec-total';line.dataset.address=t.address;
+      const label=document.createElement('span');label.textContent=t.label+' · '+t.address;
+      const val=document.createElement('span');val.textContent='PDF '+money(t.expected)+' | Planilha '+money(t.current);
+      if(t.current===t.expected){val.textContent+=' =';val.className='arrec-good';}
+      line.append(label,val);totals.append(line);
+    }
+    const enabled=['pendente','parcial'].includes(plan.status)&&plan.writes.length>0;
+    $('arrec-run').disabled=!enabled;$('arrec-progress').max=Math.max(1,plan.writes.length);$('arrec-progress').value=0;
+    say(plan.status==='divergente'?'Há valores divergentes. Nenhuma célula será alterada.':plan.status==='preenchido'?'Demonstrativos já preenchidos.':'Prévia pronta. GR e totais serão preservados.');
+  }
+  async function select(name){
+    if(run||!state?.selectedBook)return;
+    const id=++generation;reset();selected=name;drawFiles();say('Analisando PDF e planilha…');
+    try{
+      const p=await api.prepare($('arrec-mode').value,+$('arrec-month').value,state.selectedBook,name);
+      if(id!==generation)return;
+      plan=p;drawPlan();
+      const bytes=await api.pdf(p.token);if(id!==generation)return;
+      pdfBytes=bytes;sendPdf();
+    }catch(e){if(id===generation){plan=null;$('arrec-run').disabled=true;say(e.message);}}
+  }
+  $('arrec-launch').onclick=()=>{dialog.showModal();load();};
+  $('arrec-close').onclick=()=>dialog.close();
+  dialog.addEventListener('cancel',e=>{if(run)e.preventDefault();});
+  dialog.addEventListener('close',()=>{++generation;reset();});
+  $('arrec-mode').onchange=()=>load();$('arrec-month').onchange=()=>load();$('arrec-book').onchange=()=>load($('arrec-book').value);
+  $('arrec-reload').onclick=()=>load(state?.selectedBook);
+  $('arrec-root').onclick=async()=>{try{if(await api.chooseRoot())await load();}catch(e){say(e.message);}};
+  api.onProgress(e=>{
+    if(!run||!plan)return;
+    say(e.message||'Processando…');if(e.message)log(e.message);
+    if(e.stage==='cell'){
+      const row=[...$('arrec-rows').children].find(r=>r.dataset.address===e.address);
+      if(row){row.children[2].textContent=money(e.cents);row.children[4].textContent='✓';row.className='written';row.scrollIntoView({block:'nearest'});}
+      $('arrec-progress').value=Math.min($('arrec-progress').max,$('arrec-progress').value+1);
+    }
+    if(e.stage==='total'){
+      const line=[...$('arrec-totals').children].find(r=>r.dataset.address===e.address);
+      if(line){line.lastChild.textContent+=' ✓ Conferido';line.lastChild.className='arrec-good';}
+    }
+  });
+  $('arrec-run').onclick=async()=>{
+    if(run||!plan||!plan.writes.length)return;
+    if(!armed){armed=true;$('arrec-run').textContent='Confirmar gravação';say('Confirme para salvar '+state.selectedBook+'. Feche esta planilha no Excel antes de continuar.');return;}
+    busy(true);$('arrec-run').disabled=true;armed=false;
+    try{
+      const result=await api.run(plan.token);
+      say('✓ Planilha salva. Backup em '+result.backup);log('Backup: '+result.backup);
+      $('arrec-progress').value=$('arrec-progress').max;$('arrec-run').textContent='Concluído';
+      plan=null;busy(false);
+      const book=state.selectedBook;
+      // Refresh status without discarding the completed activity report.
+      try {
+        const fresh=await api.list($('arrec-mode').value,+$('arrec-month').value,book);
+        if(fresh.selectedBook===book){state=fresh;drawFiles();}
+      } catch {log('Planilha salva. Atualize a lista para consultar o novo estado.');}
+    }catch(e){say(e.message);log(e.message);plan=null;busy(false);$('arrec-run').textContent='Atualize a prévia';$('arrec-run').disabled=true;}
+  };
+})();

@@ -23,7 +23,14 @@ jobs:
           node-version: '20'
       - name: Instalar dependências
         run: npm ci
-      - name: Testar consulta de PDF recente
+      - name: Validar script de gravação do Excel
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path arrecadacao-excel.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { $errors | Format-List | Out-String | Write-Error; exit 1 }
+      - name: Executar testes
         run: npm test
       - name: Compilar EXE
         run: npm run dist

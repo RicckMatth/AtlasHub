@@ -7,6 +7,7 @@
   <title>Atlas Hub</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="window-layout.css">
+  <link rel="stylesheet" href="arrec-automation.css">
 </head>
 <body>
   <div class="app-shell">
@@ -95,6 +96,7 @@
         <section class="page" id="page-arrecadacao">
           <div class="page-heading"><div><span class="eyebrow">PLANILHAS DE ARRECADAÇÃO</span><h1>Arrecadação</h1><p>Consulte as planilhas da pasta de arrecadação e abra os arquivos no Excel.</p></div></div>
           <div class="finance-toolbar"><div><small>PASTA DE ARRECADAÇÃO</small><p id="arrec-folder">Carregando…</p></div><input id="arrec-search" type="search" placeholder="Buscar planilha ou mês" aria-label="Buscar planilha de arrecadação"><button class="button button-secondary" id="arrec-refresh">↻ Atualizar</button></div>
+          <div class="arrec-entry"><div><b>Resumo diário de arrecadação</b><small>Compare os PDFs com a coluna da data do crédito e preencha os demonstrativos.</small></div><button class="button button-primary" id="arrec-launch">Abrir automação →</button></div>
           <p id="arrec-status" role="status"></p><div id="arrec-cards" class="finance-cards"></div>
           <section id="arrec-preview" class="finance-preview" hidden>
             <div class="finance-preview-head"><button class="button button-secondary" id="arrec-back">← Planilhas</button><div><small>PRÉVIA DA PASTA DE TRABALHO</small><h2 id="arrec-title"></h2></div><button class="button button-primary" id="arrec-open">Abrir no Excel ↗</button></div>
@@ -157,8 +159,33 @@
     </section>
   </div>
   <div class="toast" id="toast" role="status"></div>
+  <dialog id="arrec-dialog" class="arrec-dialog">
+    <div class="arrec-shell">
+      <header class="arrec-head"><div><small>ATLAS HUB · ARRECADAÇÃO</small><h2>Preenchimento diário</h2><p>Selecione o resumo e confira a coluna de destino.</p></div><button id="arrec-close" class="button button-secondary" aria-label="Fechar">✕</button></header>
+      <div class="arrec-controls">
+        <label>Ambiente<select id="arrec-mode"><option value="test">Testes</option><option value="production">Produção</option></select></label>
+        <label>Mês<select id="arrec-month"></select></label>
+        <label class="arrec-book-label">Planilha<select id="arrec-book"></select></label>
+        <button class="button button-secondary" id="arrec-root">Pasta de testes</button>
+        <button class="button button-secondary" id="arrec-reload">↻ Atualizar</button>
+      </div>
+      <div class="arrec-folders" id="arrec-folders"></div>
+      <div class="arrec-work">
+        <aside class="arrec-files"><h3>Resumos diários</h3><p id="arrec-list-status" role="status"></p><div id="arrec-pdfs"></div></aside>
+        <section class="arrec-preview">
+          <div id="arrec-empty" class="arrec-empty">Selecione um PDF para ver a comparação.</div>
+          <div id="arrec-compare" class="arrec-compare" hidden>
+            <section class="arrec-pane"><h3>PDF original</h3><iframe id="arrec-pdf-frame" title="Prévia do resumo diário" src="atlas-pdf://viewer/arrec.html"></iframe></section>
+            <section class="arrec-pane"><h3 id="arrec-sheet-title">Planilha</h3><div class="arrec-sheet-scroll"><table class="arrec-table"><thead><tr><th>Célula</th><th>Demonstrativo</th><th>Planilha</th><th>PDF</th><th>Estado</th></tr></thead><tbody id="arrec-rows"></tbody></table><div id="arrec-totals"></div></div></section>
+          </div>
+        </section>
+      </div>
+      <footer class="arrec-foot"><div class="arrec-progress"><div id="arrec-message" role="status">Aguardando seleção.</div><progress id="arrec-progress" max="1" value="0"></progress><details><summary>Atividade</summary><ol id="arrec-log"></ol></details></div><button id="arrec-run" class="button button-primary" disabled>Preencher planilha</button></footer>
+    </div>
+  </dialog>
   <script src="app.js"></script>
   <script src="hub.js"></script>
   <script src="daily-run.js"></script>
+  <script src="arrec-automation-ui.js"></script>
 </body>
 </html>
