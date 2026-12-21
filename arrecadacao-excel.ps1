@@ -14,29 +14,27 @@ function To-Cents($value) {
     return [long][Math]::Round(([double]$value * 100), 0, [MidpointRounding]::AwayFromZero)
 }
 function File-Hash($file) { return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
-function Assert-Totals($sheet, $plan) {
+function Assert-PlannedTotals($plan) {
+    if (@($plan.totals).Count -ne 4) { throw 'A conferencia dos quatro totais esta incompleta. O original foi preservado.' }
     $checked = @()
     foreach ($t in $plan.totals) {
-        $cell = $sheet.Range([string]$t.address)
-        if ($cell.Application.WorksheetFunction.IsError($cell)) {
-            throw ('Erro no total ' + $t.label + ' em ' + $t.address + '. O original foi preservado.')
+        if ($null -eq $t.planned -or $null -eq $t.expected) {
+            throw ('Soma prevista ausente para ' + $t.label + '. O original foi preservado.')
         }
-        try { $actual = To-Cents $cell.Value2 }
-        catch { throw ('Total ' + $t.label + ' vazio ou invalido em ' + $t.address + '. Confira a formula. O original foi preservado.') }
-        if ($actual -ne [long]$t.expected) {
-            $culture = [Globalization.CultureInfo]::GetCultureInfo('pt-BR')
-            $found = ([decimal]$actual / 100).ToString('N2', $culture)
-            $expected = ([decimal]$t.expected / 100).ToString('N2', $culture)
-            throw ('Total ' + $t.label + ' divergente em ' + $t.address + ': planilha ' + $found + ', PDF ' + $expected + '. O original foi preservado.')
+        $planned = [long]$t.planned
+        $expected = [long]$t.expected
+        if ($planned -ne $expected) {
+            throw ('Soma prevista divergente para ' + $t.label + '. PDF ' + $expected + ' centavos, demonstrativos ' + $planned + ' centavos. O original foi preservado.')
         }
-        $checked += @{address=[string]$t.address;cents=$actual}
+        $checked += @{address=[string]$t.address;cents=$planned}
     }
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
-$temp = $null; $lock = $null; $ownsLock = $false
+$temp = $null; $lock = $null; $ownsLock = $false; $totalFormulas = @{}
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $checked = @(Assert-PlannedTotals $plan)
     $file = [IO.Path]::GetFullPath([string]$plan.file)
     $dir = [IO.Path]::GetDirectoryName($file)
     $lock = $file + '.atlas-arrec.lock'
@@ -61,6 +59,10 @@ try {
     if ($book.ReadOnly) { throw 'A copia foi aberta somente para leitura.' }
     $sheet = $book.Worksheets.Item([string]$plan.sheet)
     if ($sheet.ProtectContents) { throw 'A aba esta protegida.' }
+    foreach ($t in $plan.totals) {
+        $cell = $sheet.Range([string]$t.address)
+        $totalFormulas[[string]$t.address] = if ($cell.HasFormula) { [string]$cell.Formula } else { $null }
+    }
     $allowed = @{}
     foreach ($r in $plan.rows) {
         $label = [string]$sheet.Cells.Item(([int]$r.row), 2).Value2
@@ -81,11 +83,21 @@ try {
     foreach ($r in $plan.rows) {
         if ((To-Cents ($sheet.Range([string]$r.address).Value2)) -ne [long]$r.expected) { throw ('Divergencia na celula ' + $r.address) }
     }
-    $checked = @(Assert-Totals $sheet $plan)
+    foreach ($t in $plan.totals) {
+        $address = [string]$t.address
+        $cell = $sheet.Range($address)
+        $before = $totalFormulas[$address]
+        if ($null -ne $before -and (!$cell.HasFormula -or [string]$cell.Formula -ne $before)) {
+            throw ('A formula do total em ' + $address + ' foi alterada. O original foi preservado.')
+        }
+        if ($null -eq $before -and $cell.HasFormula) {
+            throw ('Foi criada uma formula no total em ' + $address + '. O original foi preservado.')
+        }
+    }
+    $checked = @(Assert-PlannedTotals $plan)
     $book.Save()
-    $checked = @(Assert-Totals $sheet $plan)
     foreach ($t in $checked) {
-        Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Total conferido em ' + $t.address)}
+        Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Soma dos demonstrativos conferida com o PDF em ' + $t.address)}
     }
     $book.Close($false); $book = $null
     $excel.Quit(); $excel = $null

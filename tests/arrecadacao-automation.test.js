@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
 const XLSX=require('xlsx'),{PDFDocument,StandardFonts}=require('pdf-lib');
-const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,pdfSummary,readWorkbook}=require('../arrecadacao-reconcile');
+const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,pdfSummary,readWorkbook}=require('../arrecadacao-reconcile');
 const {createArrecadacaoService}=require('../arrecadacao-service');
 const fmt=n=>(n/100).toFixed(2).replace('.',',');
 function fixture(){
@@ -45,15 +45,28 @@ test('planeja apenas demonstrativos sem alterar GR, totais ou fórmulas',()=>{
   ws.C11={t:'n',v:values.cnt/100};assert.equal(analyzeWorkbook(book,summary).status,'parcial');
   fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
-  assert.equal(analyzeWorkbook(book,summary).status,'divergente'); // crédito ainda vazio
+  assert.equal(analyzeWorkbook(book,summary).status,'preenchido'); // célula de controle vazia é preservada
   ws.C7={t:'n',v:values.credito/100};
   assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
   ws.C7={t:'n',f:'SUM(C17,C34)',v:0};
-  assert.equal(analyzeWorkbook(book,summary).status,'conferir');
+  assert.equal(analyzeWorkbook(book,summary).status,'preenchido'); // fórmula e cache não são usados como valor de destino
   ws.C7={t:'n',v:values.credito/100};
   ws.C17={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
   ws.C7={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
+});
+test('valida somas previstas pelo PDF sem exigir conteúdo nas células de total',()=>{
+  const {book,ws,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
+  ws.C34={t:'n',f:'SUM(C21:C33)',v:0};ws.C36={t:'n',f:'C17+C34',v:0};
+  const plan=analyzeWorkbook(book,summary);
+  assert.ok(plan.totals.every(t=>t.planned===t.expected));
+  assert.deepEqual(validatePlannedTotals(plan.totals).map(t=>t.cents),[values.credito,values.repasses,values.receitas,values.total]);
+  assert.throws(()=>validatePlannedTotals(plan.totals.map((t,i)=>i? t:{...t,planned:t.planned+1})),/soma prevista/i);
+  fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
+  const complete=analyzeWorkbook(book,summary);
+  assert.equal(complete.status,'preenchido');
+  assert.equal(complete.writes.length,0);
+  assert.equal(ws.C34.f,'SUM(C21:C33)');assert.equal(ws.C36.f,'C17+C34');
 });
 test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
   const {book,lines,values}=fixture(),plan=analyzeWorkbook(book,parseSummary(lines.join('\n')));
@@ -73,7 +86,8 @@ test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
     assert.equal((await pdfSummary(pdf)).date,'2026-12-16');
     let calls=0;
     const svc=createArrecadacaoService({getFinancialRoot:async()=>'',testDefault:root,writer:async(plan,emit)=>{
-      calls++;assert.equal(plan.writes.length,17);emit({stage:'cell',address:'C11'});return {backup:'backup'};
+      calls++;assert.equal(plan.writes.length,17);assert.ok(plan.totals.every(t=>t.planned===t.expected));
+      emit({stage:'cell',address:'C11'});return {backup:'backup'};
     }});
     const listed=await svc.list('test',12);assert.equal(listed.pdfs[0].status,'pendente');
     assert.ok((await svc.viewPdf('test',12,'16.12.2026.pdf')).length);

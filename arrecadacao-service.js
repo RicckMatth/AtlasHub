@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto'),{spawn}=require('child_process');
 const {monthOf}=require('./arrecadacao-library');
-const {pdfSummary,analyzeWorkbook,readWorkbook,digest}=require('./arrecadacao-reconcile');
+const {pdfSummary,analyzeWorkbook,validatePlannedTotals,readWorkbook,digest}=require('./arrecadacao-reconcile');
 const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const DEFAULT_TEST=String.raw`U:\Testes\Arrecadação`;
 const monthFolder=m=>String(m).padStart(2,'0')+' - '+MONTHS[m-1];
@@ -121,11 +121,12 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
       emit({stage:'check',message:'Verificando os arquivos de origem…'});
       const current=await selected(p.mode,p.month,p.bookName,p.pdfName);
       if(current.book!==p.book||current.pdf!==p.pdf)throw new Error('A pasta mudou. Refaça a prévia.');
+      validatePlannedTotals(p.analysis.totals);
       const [bookBytes,pdfBytes]=await Promise.all([fs.promises.readFile(p.book),fs.promises.readFile(p.pdf)]);
       if(digest(bookBytes)!==p.bookHash||digest(pdfBytes)!==p.pdfHash)throw new Error('Os arquivos mudaram. Atualize a prévia antes de preencher.');
       const result=await writer({file:p.book,hash:p.bookHash,sheet:p.analysis.sheet,column:p.analysis.column,
         writes:p.analysis.writes,rows:p.analysis.rows,totals:p.analysis.totals},event=>emit({stage:'write',...event}));
-      emit({stage:'done',message:'Planilha salva e conferida.',backup:result.backup});
+      emit({stage:'done',message:'Demonstrativos gravados e somas conferidas com o PDF. As células de total não foram gravadas.',backup:result.backup});
       return result;
     }finally{running.delete(key);}
   }

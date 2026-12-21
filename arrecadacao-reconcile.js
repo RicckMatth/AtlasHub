@@ -115,14 +115,24 @@ function analyzeWorkbook(book,summary){
   });
   const matching=rows.filter(r=>r.current===r.expected).length;
   const allMatched=matching===rows.length;
-  const staleTotals=totals.filter(t=>t.current!==t.expected);
-  const conflict=rows.some(r=>r.conflict)||
-    totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==t.expected&&!t.formula)||
-    (allMatched&&staleTotals.some(t=>!t.formula));
-  const status=conflict?'divergente':allMatched&&staleTotals.length?'conferir':allMatched?'preenchido':
+  // Total/control cells are intentionally left untouched. Blank cells and formula
+  // caches can be stale for a new date column, so the authoritative check is the
+  // cents-accurate sum of the PDF demonstratives against the PDF's own totals.
+  const totalsClose=totals.every(t=>t.planned===t.expected);
+  const conflict=rows.some(r=>r.conflict)||!totalsClose||
+    totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==t.expected&&!t.formula);
+  const status=conflict?'divergente':allMatched?'preenchido':
     rows.some(r=>r.current!==null&&r.current!==0)?'parcial':'pendente';
   const writes=rows.filter(r=>r.current!==r.expected&&!r.formula).map(({row,label,address,expected})=>({row,label,address,cents:expected}));
   return {sheet,column,date:summary.date,status,rows,totals,writes};
+}
+function validatePlannedTotals(totals){
+  if(!Array.isArray(totals)||totals.length!==controls.length)throw new Error('A conferência esperada dos quatro totais está incompleta.');
+  for(const t of totals){
+    if(!Number.isSafeInteger(t.expected)||!Number.isSafeInteger(t.planned)||t.planned!==t.expected)
+      throw new Error('A soma prevista de '+String(t.label||t.id||'um total')+' não confere com o PDF. Nenhuma alteração foi feita.');
+  }
+  return totals.map(t=>({address:String(t.address),cents:t.expected}));
 }
 function digest(buffer){return crypto.createHash('sha256').update(buffer).digest('hex');}
 async function pdfSummary(file){
@@ -147,4 +157,4 @@ async function pdfSummary(file){
   }finally{await doc.destroy();}
 }
 function readWorkbook(buffer){return XLSX.read(buffer,{type:'buffer',cellFormula:true,cellDates:false});}
-module.exports={normalize,fields,controls,parseMoney,parseSummary,analyzeWorkbook,digest,pdfSummary,readWorkbook};
+module.exports={normalize,fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,digest,pdfSummary,readWorkbook};
