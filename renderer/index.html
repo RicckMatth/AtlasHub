@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="window-layout.css">
   <link rel="stylesheet" href="arrec-automation.css">
+  <link rel="stylesheet" href="update-offer.css">
   <link rel="stylesheet" href="empty-folders-ui.css">
 </head>
 <body>
@@ -160,6 +161,20 @@
       <div class="daily-run-actions" id="dailyRunActions" hidden><button class="button button-secondary" id="dailyRunClose">Fechar</button><button class="button button-primary" id="dailyRunOpen" hidden>Abrir PDF</button></div>
     </section>
   </div>
+  <dialog class="app-update-dialog" id="appUpdateDialog" aria-labelledby="appUpdateTitle" aria-describedby="appUpdateDescription">
+    <section class="app-update-card">
+      <header class="app-update-head"><span class="app-update-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4.5m0 0L7.75 8.75M12 4.5l4.25 4.25"/><path d="M5 13.5v4.25a1.75 1.75 0 0 0 1.75 1.75h10.5A1.75 1.75 0 0 0 19 17.75V13.5"/></svg></span><div class="app-update-brand"><span>ATLAS HUB · ATUALIZAÇÃO</span><small id="appUpdateBadge">NOVA VERSÃO</small></div><button class="app-update-close" id="appUpdateClose" type="button" aria-label="Adiar atualização">×</button></header>
+      <div class="app-update-body"><h2 id="appUpdateTitle">Uma atualização está disponível</h2><p id="appUpdateDescription">Encontramos uma versão mais recente do Atlas Hub na pasta compartilhada.</p>
+        <div class="app-update-versions"><div><small>INSTALADA</small><strong id="appUpdateCurrent">—</strong></div><span aria-hidden="true">→</span><div class="app-update-next"><small>DISPONÍVEL</small><strong id="appUpdateVersion">—</strong></div></div>
+        <div class="app-update-file"><span class="app-update-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.75h7l5 5v11.5H6z"/><path d="M13 3.75v5h5M9 13h6m-6 3.25h6"/></svg></span><div><small>INSTALADOR ENCONTRADO</small><b id="appUpdateFileName">AtlasHub-Setup-…exe</b></div></div>
+        <div class="app-update-source"><small>PASTA DE ORIGEM</small><span id="appUpdateSourcePath">—</span></div>
+        <p class="app-update-note"><span aria-hidden="true">i</span> Ao continuar, o Atlas Hub será fechado e o instalador será aberto. Confira a versão e conclua a instalação na janela que aparecer.</p>
+        <p class="app-update-status" id="appUpdateStatus" role="status" aria-live="polite" hidden></p>
+        <p class="app-update-error" id="appUpdateError" role="alert" hidden></p>
+      </div>
+      <footer class="app-update-actions"><button class="button button-secondary" id="appUpdateLater" type="button">Depois</button><button class="button button-primary" id="appUpdateApply" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4.5m0 0L7.75 8.75M12 4.5l4.25 4.25"/><path d="M5 13.5v4.25a1.75 1.75 0 0 0 1.75 1.75h10.5A1.75 1.75 0 0 0 19 17.75V13.5"/></svg><span>Atualizar agora</span></button></footer>
+    </section>
+  </dialog>
   <dialog class="empty-folders-dialog" id="emptyFoldersDialog" aria-labelledby="emptyFoldersTitle" aria-describedby="emptyFoldersDescription">
     <section class="empty-folders-card">
       <header class="empty-folders-header">
@@ -208,6 +223,7 @@
     </div>
   </dialog>
   <script src="app.js"></script>
+  <script src="update-offer.js"></script>
   <script src="empty-folders-ui.js"></script>
   <script src="hub.js"></script>
   <script src="daily-run.js"></script>

@@ -1,7 +1,7 @@
 const {app, BrowserWindow, ipcMain, shell, Notification, dialog, protocol, clipboard} = require('electron');
 const bankAutomation=require('./bank-automation');
 const {DEFAULT_PDF_FOLDER}=require('./pdf-library');
-const fs = require('fs'); const path = require('path'); const os = require('os'); const {execFile} = require('child_process');
+const fs = require('fs'); const path = require('path'); const os = require('os'); const {execFile,spawn} = require('child_process');
 const {randomUUID}=require('crypto');
 protocol.registerSchemesAsPrivileged([{scheme:'atlas-pdf',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
 const mergePreviews=new Map();
@@ -29,6 +29,12 @@ async function getFinancialRoot(refresh=false){
 async function getDailyRoot(){const root=await getFinancialRoot();return root?path.join(root,DAILY_SUB):'';}
 async function getPdfFolder(){const root=await getDailyRoot();return root?path.join(root,'12 - DEZEMBRO'):'';}
 async function requireFinancialRoot(){const root=await getFinancialRoot();if(!root)throw new Error('Pasta financeira indisponível. Selecione a pasta financeira em Financeiro.');return root;}
+const {createUpdateDirectoryResolver,createAutoUpdateDetector,stageInstaller,compareVersions}=require('./app-update-service');
+const updateDirectoryResolver=createUpdateDirectoryResolver({
+  getFinancialRoot,
+  configuredDirectory:()=>config().atlasUpdateDirectory||''
+});
+let autoUpdateDetector=null;
 const financeLibrary=require('./financeiro-library');
 const arrecadacaoLibrary=require('./arrecadacao-library');
 const arrecAutomation=require('./arrecadacao-service').createArrecadacaoService({getFinancialRoot,config});
@@ -112,6 +118,21 @@ function deleteNote(id){const c=config();c.notes=(c.notes||[]).filter(n=>n.id!==
 function notifyDueNotes(){const c=config(),now=Date.now();let changed=false;for(const note of c.notes||[]){if(note.notifyAt&&!note.notified&&new Date(note.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(note.priority||'normal').toUpperCase()} · ${note.title}`,body:note.text.slice(0,240)}).show();note.notified=true;changed=true}}for(const flow of c.automations||[]){for(const node of flow.nodes||[]){const cfg=node.config||{};if(node.type==='notification'&&cfg.notifyAt&&!cfg.notified&&new Date(cfg.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(cfg.priority||'normal').toUpperCase()} · ${cfg.title||flow.name}`,body:String(cfg.text||flow.description||'').slice(0,240)}).show();cfg.notified=true;changed=true}}}if(changed)saveConfig(c)}
 function createWindow(){const win=new BrowserWindow({width:1360,height:860,minWidth:1040,minHeight:680,show:false,backgroundColor:'#f4f7fb',icon:path.join(__dirname,'assets','atlas-hub.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});win.once('ready-to-show',()=>win.show());win.loadFile(path.join(__dirname,'renderer','index.html'));return win}
 ipcMain.handle('config',()=>config());
+ipcMain.handle('app-update-apply',async(event,version)=>{
+  if(process.platform!=='win32')throw new Error('A instalação automática está disponível no Atlas Hub para Windows.');
+  const newer=await autoUpdateDetector?.scan();
+  if(newer&&compareVersions(newer.version,String(version||''))>0)throw new Error(`A versão ${newer.version} é mais recente. A oferta foi atualizada. Clique em Atualizar agora novamente.`);
+  const currentVersion=app.getVersion(),candidate=autoUpdateDetector?.getCandidate(String(version||''));
+  if(!candidate||compareVersions(candidate.version,currentVersion)<=0)throw new Error('A versão escolhida não está mais disponível. Verifique a pasta de atualizações novamente.');
+  const staged=await stageInstaller(candidate,app.getPath('temp'));
+  const installer=spawn(staged,[],{detached:true,stdio:'ignore',windowsHide:false});
+  await new Promise((resolve,reject)=>{installer.once('spawn',resolve);installer.once('error',reject);});
+  installer.unref();
+  const win=BrowserWindow.fromWebContents(event.sender);
+  if(win&&!win.isDestroyed())win.webContents.send('app-update-launching',{version:candidate.version});
+  setTimeout(()=>app.quit(),500);
+  return {started:true,version:candidate.version};
+});
 ipcMain.handle('roots',async(_,refresh)=>{await discoverNetworkShares(Boolean(refresh));return accessibleRoots()});
 ipcMain.handle('managed-copy-root',()=>managedCopyRoot());
 ipcMain.handle('is-managed-copy',(_,target)=>isManagedCopy(target));
@@ -237,7 +258,7 @@ ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=awa
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});
-app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>dailyBank.start());accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>{dailyBank.start();if(process.platform==='win32'){autoUpdateDetector=createAutoUpdateDetector({getDirectory:updateDirectoryResolver,currentVersion:()=>app.getVersion(),onAvailable:update=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('app-update-available',update)}});autoUpdateDetector.start()}});accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
 
-app.on('before-quit',()=>{require('./workbook-session-cache').closeWorkbookCache();dailyBank.stop();accountAutomation.stop()});
+app.on('before-quit',()=>{require('./workbook-session-cache').closeWorkbookCache();dailyBank.stop();accountAutomation.stop();autoUpdateDetector?.stop()});
