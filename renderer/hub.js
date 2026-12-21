@@ -327,6 +327,21 @@
     const labels={checking:'Verificando pasta…',starting:'Verificando pasta…',watching:'Aguardando novos extratos',waiting:'Aguardando arquivos estáveis e pares completos',ready:'Lote identificado',unavailable:'Pasta indisponível. Verifique a unidade de rede ou altere a pasta.',disabled:'Detecção desativada'};
     $('dailyBankStatus').textContent=state?.message||labels[state?.state]||'Aguardando verificação';
     if(typeof state?.enabled==='boolean')$('dailyBankEnabled').checked=state.enabled;
+    const detail=$('dailyBankDiagnostics');
+    if(detail){
+      const nodes=[],add=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;nodes.push(n);};
+      if(state?.root)add('p','Pasta monitorada: '+state.root);
+      for(const folder of state?.diagnostics?.folders||[])if(folder!==state.root)add('p','Pasta encontrada: '+folder);
+      for(const group of state?.diagnostics?.groups||[]){
+        const date=group.date?bankDateLabel(group.date):'Sem data confirmada';
+        const label=group.state==='ready'?'pares completos':group.state==='pending'?'pendente':'sem associação';
+        add('p',date+' · '+group.files+' PDF(s) · '+label+(group.issues?.length?' · '+group.issues.join('; '):''));
+      }
+      if(state?.diagnostics?.unreadable)add('p','Falhas de leitura: '+state.diagnostics.unreadable);
+      if(state?.checkedAt)add('small','Última verificação: '+new Date(state.checkedAt).toLocaleString('pt-BR'));
+      if(!nodes.length)add('p',state?.message||'Aguardando verificação.');
+      detail.replaceChildren(...nodes);
+    }
   }
   window.atlas.onDailyBankStart(startDailyBank);
   window.atlas.onDailyBankStatus(dailyStatus);

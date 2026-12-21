@@ -24,7 +24,13 @@ async function inspectOfferNow(batch){
       const expected=batch.discovery.map(x=>x.file).sort();
       if(current.length!==expected.length||current.some((f,i)=>f!==expected[i]))return {state:'changed'};
     }
-    const items=[...(batch.snapshots||[]),...(batch.extras||[]),...(batch.discovery||[])];
+    // Discovery also records names whose stat failed. Keep checking the names,
+    // but only validate metadata that was actually read. Selected originals
+    // must always have metadata and are checked separately.
+    const discovery=(batch.discovery||[]).filter(item=>Number.isFinite(item.size)&&Number.isFinite(item.mtimeMs));
+    const unique=new Map();
+    for(const item of [...discovery,...(batch.extras||[]),...(batch.snapshots||[])])unique.set(item.file,item);
+    const items=[...unique.values()];
     for(let i=0;i<items.length;i+=16){
       const results=await Promise.all(items.slice(i,i+16).map(async item=>{
         try{
@@ -39,7 +45,7 @@ async function inspectOfferNow(batch){
     return {state:lock?'busy':'ready'};
   }catch{return {state:'unavailable'};}
 }
-async function inspectOffer(batch,{timeoutMs=12000}={}){
+async function inspectOffer(batch,{timeoutMs=30000}={}){
   let timer;
   try{
     return await Promise.race([inspectOfferNow(batch),new Promise(resolve=>{

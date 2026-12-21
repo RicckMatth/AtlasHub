@@ -39,3 +39,38 @@ test('aviso invalidado pode ser oferecido novamente após a pasta voltar',async(
     await watcher.scan({manual:true});await watcher.scan({manual:true});assert.equal(offers,2);
   }finally{f.clean();}
 });
+test('metadados indisponíveis de PDF não selecionado não bloqueiam a oferta válida',async()=>{
+  const f=fixture();
+  try{
+    f.batch.discovery=[{file:f.file}];
+    assert.equal((await inspectOffer(f.batch)).state,'ready');
+    f.batch.snapshots[0].size=0;
+    assert.equal((await inspectOffer(f.batch)).state,'changed');
+  }finally{f.clean();}
+});
+test('falha ao abrir aviso é informada e a detecção tenta novamente',async()=>{
+  const f=fixture();let time=Date.now(),offers=0;
+  fs.writeFileSync(path.join(f.root,'investimento.pdf'),'aplicação');
+  try{
+    const watcher=createDailyWatcher({root:f.root,quietMs:0,now:()=>new Date(time),
+      inspect:async file=>file===f.file?{accountKey:'61980',kind:'corrente',date:'2026-12-16'}:{accountKey:'61980',kind:'aplicação'},
+      onOffer:async()=>{offers++;if(offers===1)throw Error('rede indisponível');return 'dismissed';}});
+    const first=await watcher.scan();assert.match(first.message,/rede indisponível/);
+    time+=16000;await watcher.scan();assert.equal(offers,2);
+    time+=16000;await watcher.scan();assert.equal(offers,2);
+  }finally{f.clean();}
+});
+test('verificar agora não fica preso enquanto o aviso aguarda resposta',async()=>{
+  const f=fixture();let finish;
+  fs.writeFileSync(path.join(f.root,'investimento.pdf'),'aplicação');
+  try{
+    const watcher=createDailyWatcher({root:f.root,quietMs:0,
+      inspect:async file=>file===f.file?{accountKey:'61980',kind:'corrente',date:'2026-12-16'}:{accountKey:'61980',kind:'aplicação'},
+      onOffer:()=>new Promise(resolve=>{finish=resolve;})});
+    const scan=watcher.scan();
+    for(let i=0;!finish&&i<100;i++)await new Promise(r=>setTimeout(r,5));
+    assert.ok(finish);
+    const status=await watcher.retry();assert.equal(status.state,'ready');
+    finish('dismissed');await scan;
+  }finally{if(finish)finish('dismissed');f.clean();}
+});

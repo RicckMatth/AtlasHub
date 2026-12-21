@@ -144,8 +144,8 @@ async function listIncomingFiles(root){
 }
 function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOffer,onStatus=()=>{},processed=()=>[],now=()=>new Date(),
   quietMs=12000,intervalMs=5000,pairGraceMs=25000,manualDelayMs=1200,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
-  const cache=new Map(),dismissed=new Set();let timer=null,inFlight=null,enabled=true,lastStatus={state:'starting'},pending=false;
-  function status(value){lastStatus={...value,enabled};onStatus(lastStatus);return lastStatus;}
+  const cache=new Map(),dismissed=new Set();let timer=null,inFlight=null,enabled=true,lastStatus={state:'starting'},pending=false,retryAfter=0;
+  function status(value){lastStatus={...value,enabled,checkedAt:now().toISOString()};onStatus(lastStatus);return lastStatus;}
   const signature=stat=>stat.size+':'+stat.mtimeMs;
   async function readEntries(){return listIncomingFiles(root);}
   async function runScan(manual){
@@ -239,13 +239,18 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOf
     }else batch=buildBatch(candidates);
     const counts={count:files.length,recognized:candidates.filter(f=>f.accountKey&&['corrente','aplicação'].includes(f.kind)).length,
       waiting,errors,ignored,pairs:batch?.pairs||0};
+    const diagnostics={
+      folders:[...new Set([root,...files.map(file=>path.dirname(file))])],
+      groups:(folderResult?.groups||[]).map(g=>({date:g.date,state:g.state,issues:g.issues.slice(0,20),files:g.documents.length})),
+      unreadable:errors,ignored,waiting
+    };
     const lastChange=Math.max(0,...[...cache.values()].map(item=>item.since));
     if(waiting||(errors&&(!batch||(!manual&&time-lastChange<pairGraceMs)))){
-      return status({state:'waiting',root,...counts,message:`${files.length} PDF(s) encontrado(s) · ${waiting} em estabilização · ${errors} com falha de leitura. Nova tentativa automática.`});
+      return status({state:'waiting',root,...counts,diagnostics,message:`${files.length} PDF(s) encontrado(s) · ${waiting} em estabilização · ${errors} com falha de leitura. Nova tentativa automática.`});
     }
     if(batch)batch.unreadableCount=errors;
     if(!manual&&batch&&batch.extras.some(item=>item.reason==='Extrato sem par ou excedente')&&time-lastChange<pairGraceMs)
-      return status({state:'waiting',root,...counts,message:'Pares incompletos. Aguardando possíveis extratos complementares antes de oferecer a unificação.'});
+      return status({state:'waiting',root,...counts,diagnostics,message:'Pares incompletos. Aguardando possíveis extratos complementares antes de oferecer a unificação.'});
     const completed=new Set(processed());
     let offer=batch&&!completed.has(batch.fingerprint)&&!dismissed.has(batch.fingerprint);
     if(offer){
@@ -258,21 +263,30 @@ function createDailyWatcher({root=DAILY_ROOT,getRoot,inspect,verifyExisting,onOf
     }
     const message=folderMode&&!batch?'Lotes pendentes: '+(folderResult.pending.map(p=>p.date+' · '+p.issues.length+' pendência(s)').concat(blockedExisting.map(d=>d+' · unificado precisa de conferência')).join('; ')||'Nenhum novo par disponível.') : files.length>250?'Mais de 250 PDFs na pasta. Confira o lote antes de unificar.':offer?`${batch.pairs} par(es) identificado(s)`+(errors?` · ${errors} arquivo(s) inacessível(is) mantido(s) na pasta.`:''):
       files.length?`${files.length} PDF(s) encontrado(s) · ${counts.recognized} extrato(s) reconhecido(s) · ${ignored} ignorado(s) · ${batch?.pairs||0} par(es) disponível(is).`:'Aguardando novos extratos na pasta.';
-    status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,message});
+    status({state:offer?'ready':files.length&&!batch?'waiting':'watching',root,...counts,diagnostics,message});
     if(offer&&(enabled||manual)){
+      if(!manual&&time<retryAfter)return lastStatus;
       pending=true;
-      try{const outcome=await onOffer(batch);if(outcome!=='invalidated')dismissed.add(batch.fingerprint);}
-      catch{dismissed.add(batch.fingerprint);}
-      finally{pending=false;}
+      try{
+        const outcome=await onOffer(batch);
+        if(outcome==='invalidated'||outcome===false){
+          retryAfter=now().getTime()+15000;
+          status({state:'waiting',root,...counts,diagnostics,message:'Lote detectado, mas o aviso não pôde ser aberto ou validado. Nova tentativa automática em instantes.'});
+        }else{dismissed.add(batch.fingerprint);retryAfter=0;}
+      }catch(error){
+        retryAfter=now().getTime()+15000;
+        status({state:'waiting',root,...counts,diagnostics,message:'Falha ao abrir o aviso do lote: '+(error?.message||'erro desconhecido')+'. Nova tentativa automática em instantes.'});
+      }finally{pending=false;}
     }
     return lastStatus;
   }
   function scan({manual=false}={}){
     if(inFlight){
-      if(!manual)return inFlight;
+      if(!manual||pending)return Promise.resolve(lastStatus);
       return inFlight.then(()=>scan({manual:true}));
     }
-    const work=runScan(manual);
+    const work=runScan(manual).catch(error=>status({state:'unavailable',root,
+      message:'Falha no monitor de extratos: '+(error?.message||'erro desconhecido')+'. Nova tentativa automática em instantes.'}));
     inFlight=work;
     return work.finally(()=>{if(inFlight===work)inFlight=null;});
   }

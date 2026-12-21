@@ -78,6 +78,7 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
         const initial=await inspectOffer(batch);
         if(initial.state!=='ready'){
           if(initial.state==='busy')reportOfferState('waiting','Outro computador está organizando este lote. Se a trava persistir após a conclusão, confira a pasta compartilhada.');
+          else if(initial.state==='unavailable')reportOfferState('waiting','Lote detectado, mas a pasta compartilhada não respondeu à conferência.');
           return initial.state==='completed'?'dismissed':'invalidated';
         }
         const answer=await showOffer(batch);
