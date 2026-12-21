@@ -401,7 +401,7 @@
     const offerEmptyFolderCleanup=()=>{
       if(cleanupAsked||!archive?.cleanupToken)return;
       cleanupAsked=true;
-      void window.atlas.confirmDeleteEmptyDailyFolders(archive.cleanupToken).then(report=>{
+      void window.confirmEmptyDailyFolders(archive.cleanupToken).then(report=>{
         if(report.deleted?.length)toast(report.deleted.length+' pasta(s) de origem vazia(s) removida(s).');
         else if(report.kept?.length)toast(report.kept.length+' pasta(s) vazia(s) mantida(s).');
         if(report.failed?.length)toast('Algumas pastas não puderam ser removidas. Confira o acesso e se continuam vazias.',true);

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="window-layout.css">
   <link rel="stylesheet" href="arrec-automation.css">
+  <link rel="stylesheet" href="empty-folders-ui.css">
 </head>
 <body>
   <div class="app-shell">
@@ -159,6 +160,23 @@
       <div class="daily-run-actions" id="dailyRunActions" hidden><button class="button button-secondary" id="dailyRunClose">Fechar</button><button class="button button-primary" id="dailyRunOpen" hidden>Abrir PDF</button></div>
     </section>
   </div>
+  <dialog class="empty-folders-dialog" id="emptyFoldersDialog" aria-labelledby="emptyFoldersTitle" aria-describedby="emptyFoldersDescription">
+    <section class="empty-folders-card">
+      <header class="empty-folders-header">
+        <div class="empty-folders-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7.25A1.75 1.75 0 0 1 5.25 5.5h4l1.8 1.9h7.7a1.75 1.75 0 0 1 1.75 1.75v8.6a1.75 1.75 0 0 1-1.75 1.75H5.25A1.75 1.75 0 0 1 3.5 17.75z"/><path d="M3.75 9h16.5"/></svg></div>
+        <div class="empty-folders-brand"><span>ATLAS HUB · EXTRATOS DIÁRIOS</span><h2 id="emptyFoldersTitle">Pastas de origem vazias</h2></div>
+        <button class="empty-folders-close" id="emptyFoldersClose" type="button" aria-label="Manter as pastas e fechar">×</button>
+      </header>
+      <div class="empty-folders-content">
+        <div class="empty-folders-intro"><span class="empty-folders-status-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.75 20 7v5.15c0 4.25-2.65 7.13-8 8.6-5.35-1.47-8-4.35-8-8.6V7z"/><path d="m8.5 12.1 2.25 2.2 4.8-4.7"/></svg></span><div><h3 id="emptyFoldersPrompt">Os PDFs originais foram organizados</h3><p id="emptyFoldersDescription">As pastas abaixo ficaram vazias. Deseja removê-las?</p></div></div>
+        <div class="empty-folders-list-heading"><span>PASTAS PARA CONFERIR</span><b id="emptyFoldersCount">0 pastas</b></div>
+        <ul class="empty-folders-list" id="emptyFoldersList" aria-label="Pastas vazias que podem ser apagadas"></ul>
+        <p class="empty-folders-safety"><span aria-hidden="true">i</span> O Atlas verifica novamente cada pasta antes de apagar. Se algum arquivo novo aparecer, a pasta será mantida.</p>
+        <p class="empty-folders-error" id="emptyFoldersError" role="alert" hidden></p>
+      </div>
+      <footer class="empty-folders-actions"><button class="button button-secondary" id="emptyFoldersKeep" type="button">Manter pastas</button><button class="button empty-folders-delete" id="emptyFoldersDelete" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9 7V4.75h6V7m2.75 0-.65 12H6.9L6.25 7m4.25 3v5.5m3-5.5v5.5"/></svg><span>Apagar pastas vazias</span></button></footer>
+    </section>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
   <dialog id="arrec-dialog" class="arrec-dialog">
     <div class="arrec-shell">
@@ -190,6 +208,7 @@
     </div>
   </dialog>
   <script src="app.js"></script>
+  <script src="empty-folders-ui.js"></script>
   <script src="hub.js"></script>
   <script src="daily-run.js"></script>
   <script src="arrec-automation-ui.js"></script>

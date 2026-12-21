@@ -181,34 +181,36 @@ module.exports=function registerDailyBank({ipcMain,dialog,BrowserWindow,bank,con
     const results=await archiveSources(dailyRoot,batch.output,batch.files,destination);
     return {destination,moved:results.filter(x=>x.moved).length,failed:results.filter(x=>!x.moved).map(x=>({name:path.basename(x.file),error:x.error}))};
   });
-  ipcMain.handle('daily-bank-delete-empty-folders',async(event,token)=>{
+  ipcMain.handle('daily-bank-delete-empty-folders',async(event,token,confirmed)=>{
     const review=emptyFolderReviews.get(String(token));
     if(!review)throw new Error('A confirmação das pastas vazias expirou.');
-    emptyFolderReviews.delete(String(token));
-    const folders=[];
+    const folders=[],root=await fs.promises.realpath(review.root);
     for(const dir of review.folders){
       try{
         const stat=await fs.promises.lstat(dir);
-        if(stat.isDirectory()&&!stat.isSymbolicLink()&&(await fs.promises.readdir(dir)).length===0)folders.push(dir);
+        if(!stat.isDirectory()||stat.isSymbolicLink())continue;
+        const real=await fs.promises.realpath(dir);
+        if(inside(root,real)&&(await fs.promises.readdir(real)).length===0)folders.push(real);
       }catch(error){if(error.code!=='ENOENT')throw error;}
     }
-    if(!folders.length)return {deleted:[],failed:[],cancelled:false};
-    const win=BrowserWindow.fromWebContents(event.sender);
-    const options={type:'question',title:'Pastas de origem vazias',
-      message:folders.length===1?'O PDF original foi movido e esta pasta ficou vazia. Deseja apagá-la?':'Os PDFs originais foram movidos e '+folders.length+' pastas ficaram vazias. Deseja apagá-las?',
-      detail:folders.join('\n'),buttons:['Apagar pastas vazias','Manter pastas'],defaultId:1,cancelId:1,noLink:true};
-    const answer=win?await dialog.showMessageBox(win,options):await dialog.showMessageBox(options);
-    if(answer.response!==0)return {deleted:[],failed:[],cancelled:false,kept:folders};
-    const deleted=[],failed=[],root=await fs.promises.realpath(review.root);
-    for(const dir of folders){
+    if(confirmed!==true&&confirmed!==false){
+      if(!folders.length){emptyFolderReviews.delete(String(token));return {requiresConfirmation:false,deleted:[],failed:[],kept:[],cancelled:false};}
+      return {requiresConfirmation:true,folders};
+    }
+    emptyFolderReviews.delete(String(token));
+    if(confirmed===false)return {requiresConfirmation:false,deleted:[],failed:[],cancelled:false,kept:folders};
+    const deleted=[],failed=[],kept=[];
+    for(const dir of review.folders){
       try{
+        const stat=await fs.promises.lstat(dir);
+        if(!stat.isDirectory()||stat.isSymbolicLink())continue;
         const real=await fs.promises.realpath(dir);
         if(!inside(root,real))throw new Error('A pasta está fora do diretório monitorado.');
-        if((await fs.promises.readdir(real)).length)throw new Error('A pasta recebeu arquivos novos e não está vazia.');
+        if((await fs.promises.readdir(real)).length){kept.push(real);continue;}
         await fs.promises.rmdir(real);deleted.push(real);
       }catch(error){if(error.code!=='ENOENT')failed.push({folder:dir,error:error.message});}
     }
-    return {deleted,failed,cancelled:false};
+    return {requiresConfirmation:false,deleted,failed,kept,cancelled:false};
   });
   return {registerResult,start(){watcher.setEnabled(config().dailyBankEnabled!==false);watcher.start();},stop(){activeOffer?.cancel();watcher.stop();}};
 };
