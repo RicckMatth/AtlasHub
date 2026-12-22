@@ -14,7 +14,7 @@ function To-Cents($value) {
     if ($null -eq $value -or $value -is [string]) { throw 'Valor numerico ausente ou invalido.' }
     return [long][Math]::Round(([double]$value * 100), 0, [MidpointRounding]::AwayFromZero)
 }
-function File-Hash($file) { return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+function File-Hash($file) { return Get-AtlasFileHash $file }
 function Assert-WorkbookAvailable($file) {
     try {
         $probe = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)

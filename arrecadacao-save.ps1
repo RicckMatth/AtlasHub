@@ -1,5 +1,8 @@
 function Get-AtlasFileHash([string]$Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
 }
 function Test-AtlasFileHash([string]$Path, [string]$Hash) {
     try { return [IO.File]::Exists($Path) -and (Get-AtlasFileHash $Path) -eq $Hash }
@@ -17,7 +20,7 @@ function Publish-AtlasWorkbook {
     $newHash = Get-AtlasFileHash $Source
     $name = [IO.Path]::GetFileNameWithoutExtension($Destination)
     $ext = [IO.Path]::GetExtension($Destination)
-    $id = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N')
+    $id = [DateTime]::Now.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture) + '-' + [Guid]::NewGuid().ToString('N')
     try {
         [IO.Directory]::CreateDirectory($BackupDirectory) | Out-Null
         $backup = Join-Path $BackupDirectory ($name + '-' + $id + $ext)

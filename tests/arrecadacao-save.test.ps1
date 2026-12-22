@@ -46,5 +46,5 @@ try {
     catch { $failed = $true }
     Assert-True $failed 'Alteracao concorrente nao detectada.'
     Assert-True ([IO.File]::ReadAllText($c.target) -eq 'alterado por outro usuario') 'Alteracao concorrente sobrescrita.'
-    Write-Output 'Testes de salvamento concluidos.'
+    [Console]::WriteLine('Testes de salvamento concluidos.')
 } finally { if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) } }
