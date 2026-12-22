@@ -27,6 +27,8 @@ test('mostra o Excel durante o preenchimento sem chamar Activate na aplicação 
   assert.match(script, /\$book\.Activate\(\)/);
   assert.match(script, /\$sheet\.Activate\(\)/);
   assert.doesNotMatch(script, /\$excel\.Activate\s*\(/);
+  assert.match(script, /\$keepOpen\s*=\s*\$true/);
+  assert.match(script, /if\s*\(!\$keepOpen\)/);
 });
 async function writePdf(file,lines){
   const doc=await PDFDocument.create(),page=doc.addPage([800,900]),font=await doc.embedFont(StandardFonts.Helvetica);

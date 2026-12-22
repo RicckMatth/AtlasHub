@@ -38,7 +38,7 @@ function Assert-PlannedTotals($plan) {
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
-$backup = $null; $lock = $null; $ownsLock = $false; $saveStarted = $false; $totalFormulas = @{}
+$backup = $null; $lock = $null; $ownsLock = $false; $saveStarted = $false; $keepOpen = $false; $totalFormulas = @{}
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $checked = @(Assert-PlannedTotals $plan)
@@ -137,12 +137,7 @@ try {
     foreach ($t in $checked) {
         Send-Event @{type='progress';stage='total';address=$t.address;id=$t.id;cents=$t.cents;expected=$t.expected;message=('Total conferido exatamente com o PDF em ' + $t.address)}
     }
-    $book.Close($false)
-    if ($cell) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($cell); $cell = $null }
-    if ($sheet) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($sheet); $sheet = $null }
-    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($book); $book = $null
-    $excel.Quit()
-    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel); $excel = $null
+    $keepOpen = $true
     Send-Event @{type='result';ok=$true;backup=$backup}
 } catch {
     $message = $_.Exception.Message
@@ -152,9 +147,11 @@ try {
     Send-Event @{type='result';ok=$false;error=$message}
     exit 1
 } finally {
-    if ($book) { try { $book.Close($false) } catch {} }
-    if ($excel) { try { $excel.Quit() } catch {} }
+    if (!$keepOpen) {
+        if ($book) { try { $book.Close($false) } catch {} }
+        if ($excel) { try { $excel.Quit() } catch {} }
+        if ($sheet) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) }
+    }
     if ($lockStream) { $lockStream.Dispose() }
     if ($ownsLock) { try { Remove-Item -LiteralPath $lock -Force } catch {} }
-    if ($sheet) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) }
 }
