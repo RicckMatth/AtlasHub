@@ -10,7 +10,7 @@ function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
     if(url.hostname!=='viewer')return new Response('Not found',{status:404});
-    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js']};
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js'],'arrec-cards.html':['renderer','arrec-cards.html'],'arrec-cards.js':['renderer','arrec-cards.js']};
     let file=local[name]?path.join(__dirname,...local[name]):'';
     if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
     const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);

@@ -3,7 +3,28 @@
   if(!api||!$('arrec-dialog'))return;
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
-  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false;
+  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0;
+  const cardFrame=$('arrec-card-frame');
+  function sendCards(){
+    cardFrame.contentWindow?.postMessage({type:'arrec-cards-list',revision:fileRevision,
+      files:(state?.pdfs||[]).map(p=>p.name),available:!!state?.pdfsAvailable,selected,disabled:run,
+      details:Object.fromEntries((state?.pdfs||[]).map(p=>[p.name,(p.date?p.date.split('-').reverse().join('/')+' · ':'')+(statuses[p.status]||p.status)]))},'*');
+  }
+  cardFrame.addEventListener('load',()=>cardFrame.contentWindow?.postMessage({type:'arrec-cards-ping'},'*'));
+  window.addEventListener('message',event=>{
+    if(event.source!==cardFrame.contentWindow||!event.data)return;
+    const {type,name,id,revision}=event.data;
+    if(type==='arrec-cards-ready'){sendCards();return;}
+    if(!['arrec-cards-read','arrec-cards-open'].includes(type))return;
+    const reply=data=>cardFrame.contentWindow?.postMessage({type:'arrec-cards-response',id,...data},'*');
+    if(!state||revision!==fileRevision||!state.pdfs.some(p=>p.name===name)){reply({error:'A lista mudou. Atualize os PDFs.'});return;}
+    if(type==='arrec-cards-open'){
+      if(run){reply({error:'Aguarde a execução terminar.'});return;}
+      void select(name);reply({});return;
+    }
+    api.viewPdf($('arrec-mode').value,+$('arrec-month').value,name)
+      .then(bytes=>reply({bytes})).catch(e=>reply({error:e.message}));
+  });
   const liveEnabled=$('arrec-live-enabled'),liveStatus=$('arrec-live-status');
   const liveMoney=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   try{liveEnabled.checked=localStorage.getItem('arrec-automation-compare')!=='off';}catch{}
@@ -49,20 +70,13 @@
     dialog.classList.toggle('is-running',value);
     $('arrec-run').setAttribute('aria-busy',String(value));
     for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload','arrec-live-enabled'])$(id).disabled=value;
-    $('arrec-pdfs').querySelectorAll('button').forEach(b=>b.disabled=value);
+    sendCards();
   }
   function drawFiles(){
-    const wrap=$('arrec-pdfs');wrap.replaceChildren();
-    for(const pdf of state?.pdfs||[]){
-      const b=document.createElement('button');b.className='arrec-file';b.type='button';b.setAttribute('aria-pressed',String(selected===pdf.name));
-      const title=document.createElement('b');title.textContent=pdf.name;
-      const sub=document.createElement('small');sub.textContent=(pdf.date?pdf.date.split('-').reverse().join('/')+' · ':'')+(statuses[pdf.status]||pdf.status);
-      b.append(title,sub);if(pdf.error){const err=document.createElement('small');err.textContent=pdf.error;b.append(err);}
-      b.disabled=run;b.onclick=()=>select(pdf.name);wrap.append(b);
-    }
+    sendCards();
   }
   async function load(book){
-    const id=++generation;reset();state=null;drawFiles();$('arrec-list-status').textContent='Buscando documentos…';say('Consultando pastas…');
+    const id=++generation;++fileRevision;reset();state=null;drawFiles();$('arrec-list-status').textContent='Buscando documentos…';say('Consultando pastas…');
     $('arrec-root').hidden=$('arrec-mode').value!=='test';
     try{
       const s=await api.list($('arrec-mode').value,+$('arrec-month').value,book||'');if(id!==generation)return;

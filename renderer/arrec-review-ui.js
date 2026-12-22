@@ -10,7 +10,27 @@
   }
   month.value=productionMonth.value=today;
   try{enabled.checked=localStorage.getItem('arrec-compare')!=='off';}catch{}
-  let catalogId=0,selectionId=0,productionId=0,bytes=null,reading=false,interval=null,productionLoaded=false,pending=null;
+  let catalogId=0,selectionId=0,productionId=0,bytes=null,reading=false,interval=null,productionLoaded=false,pending=null,productionData=null;
+  const cardsFrame=$('arrec-production-pdfs');
+  function sendCards(){
+    cardsFrame.contentWindow?.postMessage({type:'arrec-cards-list',files:productionData?.files||[],
+      revision:productionData?.revision||0,available:!!productionData?.available},'*');
+  }
+  cardsFrame.addEventListener('load',()=>cardsFrame.contentWindow?.postMessage({type:'arrec-cards-ping'},'*'));
+  window.addEventListener('message',async event=>{
+    if(event.source!==cardsFrame.contentWindow||!event.data)return;
+    const {type,name,id,revision}=event.data;
+    if(type==='arrec-cards-ready'){sendCards();return;}
+    if(!['arrec-cards-read','arrec-cards-open'].includes(type))return;
+    const reply=data=>cardsFrame.contentWindow?.postMessage({type:'arrec-cards-response',id,...data},'*');
+    const current=productionData;
+    if(!current||revision!==current.revision||!current.files.includes(name)){reply({error:'A lista mudou. Atualize os PDFs.'});return;}
+    try{
+      if(type==='arrec-cards-open'){open({month:current.month,pdf:name});reply({});return;}
+      const data=await api.viewPdf('production',current.month,name);
+      reply({bytes:data});
+    }catch(e){reply({error:e.message||'Não foi possível carregar a prévia.'});}
+  });
   const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const post=(type,data={})=>frame.contentWindow?.postMessage({type,...data},'*');
   const sendPdf=()=>{if(bytes)post('arrec-pdf-data',{bytes});};
@@ -119,17 +139,13 @@
     open({month:match?+match[1]:+productionMonth.value,book:name});
   };
   async function production(){
-    const id=++productionId,root=$('arrec-production-pdfs'),folder=$('arrec-production-folder');
-    root.replaceChildren();folder.textContent='Consultando PDFs de produção…';
+    const id=++productionId,folder=$('arrec-production-folder'),selectedMonth=+productionMonth.value;
+    productionData=null;sendCards();folder.textContent='Consultando PDFs de produção…';
     try{
-      const data=await api.catalog('production',+productionMonth.value);if(id!==productionId)return;
+      const data=await api.catalog('production',selectedMonth);if(id!==productionId)return;
       productionLoaded=data.pdfsAvailable;
       folder.textContent=data.folders.pdfs+(data.pdfsAvailable?' · '+data.pdfs.length+' PDF(s)':' · Pasta indisponível');
-      for(const name of data.pdfs){
-        const card=document.createElement('button');card.className='arrec-production-pdf';
-        const title=document.createElement('b'),sub=document.createElement('small');title.textContent=name;sub.textContent='Abrir e comparar →';
-        card.append(title,sub);card.onclick=()=>open({month:+productionMonth.value,pdf:name});root.append(card);
-      }
+      productionData={files:data.pdfs,available:data.pdfsAvailable,month:selectedMonth,revision:id};sendCards();
     }catch(e){if(id===productionId)folder.textContent=e.message;}
   }
   productionMonth.onchange=()=>{productionLoaded=false;void production();};

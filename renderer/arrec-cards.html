@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDFs de arrecadação</title><link rel="stylesheet" href="library.css">
+<style>
+html,body{min-height:0;background:#f6f9f6}body{padding:12px}
+.tools{width:100%}.tools input{flex:1}.thumbnail{height:185px}
+#files.cards{grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:12px}
+#status{margin:8px 0}.file-info small{color:#286444}.file:focus-visible{outline:2px solid #28754d;outline-offset:2px}
+body.compact{padding:7px}body.compact header,body.compact #status{display:none}
+body.compact #files.cards{grid-template-columns:1fr;gap:9px}
+body.compact .thumbnail{height:135px}body.compact .file-info{padding:8px}
+.file[aria-pressed=true]{border:2px solid #28754d;box-shadow:0 0 0 2px #28754d20}
+</style></head><body>
+<header><div class="tools"><input id="search" type="search" placeholder="Buscar PDF pelo nome" aria-label="Buscar PDF"><div class="switch"><button id="cards" aria-pressed="true">▦ Cartões</button><button id="list" aria-pressed="false">☷ Lista</button></div></div></header>
+<p id="status" role="status">Consultando PDFs…</p><main id="files" class="cards"></main>
+<script type="module" src="arrec-cards.js"></script></body></html>

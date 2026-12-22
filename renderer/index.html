@@ -98,7 +98,7 @@
         <section class="page" id="page-arrecadacao">
           <div class="page-heading"><div><span class="eyebrow">PLANILHAS DE ARRECADAÇÃO</span><h1>Arrecadação</h1><p>Consulte as planilhas mensais e os PDFs originais do resumo diário.</p></div></div>
           <div class="finance-toolbar"><div><small>PASTA DE ARRECADAÇÃO</small><p id="arrec-folder">Carregando…</p></div><input id="arrec-search" type="search" placeholder="Buscar planilha ou mês" aria-label="Buscar planilha de arrecadação"><button class="button button-secondary" id="arrec-refresh">↻ Atualizar</button></div>
-          <section class="arrec-production"><div class="arrec-production-head"><div><span class="eyebrow">PRODUÇÃO · RESUMOS ORIGINAIS</span><h2>PDFs de arrecadação</h2></div><label>Mês <select id="arrec-production-month"></select></label><button class="button button-secondary" id="arrec-production-refresh">↻ Atualizar PDFs</button></div><p id="arrec-production-folder"></p><div id="arrec-production-pdfs" class="arrec-production-pdfs"></div></section>
+          <section class="arrec-production"><div class="arrec-production-head"><div><span class="eyebrow">PRODUÇÃO · RESUMOS ORIGINAIS</span><h2>PDFs de arrecadação</h2></div><label>Mês <select id="arrec-production-month"></select></label><button class="button button-secondary" id="arrec-production-refresh">↻ Atualizar PDFs</button></div><p id="arrec-production-folder" role="status"></p><iframe id="arrec-production-pdfs" class="arrec-production-frame" title="Cards com prévias dos PDFs de arrecadação" src="atlas-pdf://viewer/arrec-cards.html"></iframe></section>
           <div class="arrec-entry"><div><b>Resumo diário de arrecadação</b><small>Compare os PDFs com a coluna da data do crédito e preencha os demonstrativos.</small></div><button class="button button-primary" id="arrec-launch">Abrir automação →</button></div>
           <p id="arrec-status" role="status"></p><div id="arrec-cards" class="finance-cards"></div>
           <section id="arrec-preview" class="finance-preview" hidden>
@@ -208,7 +208,7 @@
       <div id="arrec-live-status" class="arrec-live-status" role="status">Selecione um PDF para conferir os totais.</div>
       <div class="arrec-folders" id="arrec-folders"></div>
       <div class="arrec-work">
-        <aside class="arrec-files"><h3>Resumos diários</h3><p id="arrec-list-status" role="status"></p><div id="arrec-pdfs"></div></aside>
+        <aside class="arrec-files"><h3>Resumos diários</h3><p id="arrec-list-status" role="status"></p><iframe id="arrec-card-frame" title="Cards dos resumos diários" src="atlas-pdf://viewer/arrec-cards.html?context=automation"></iframe></aside>
         <section class="arrec-preview">
           <div id="arrec-empty" class="arrec-empty">Selecione um PDF para ver a comparação.</div>
           <div id="arrec-compare" class="arrec-compare" hidden>
