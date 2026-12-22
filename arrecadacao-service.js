@@ -1,11 +1,27 @@
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto'),{spawn}=require('child_process');
 const {monthOf}=require('./arrecadacao-library');
-const {pdfSummary,analyzeWorkbook,validatePlannedTotals,readWorkbook,digest}=require('./arrecadacao-reconcile');
+const {pdfSummary,analyzeWorkbook,validatePlannedTotals,readWorkbook,digest,comparisonLayout,compareValues}=require('./arrecadacao-reconcile');
+const {execFile}=require('child_process'),{promisify}=require('util');
+const execFileAsync=promisify(execFile);
 const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const DEFAULT_TEST=String.raw`U:\Testes\Arrecadação`;
 const monthFolder=m=>String(m).padStart(2,'0')+' - '+MONTHS[m-1];
 const basenameOnly=(name,ext)=>typeof name==='string'&&name.length>0&&path.basename(name)===name&&!/[\\/]/.test(name)&&ext.test(name);
 async function readBook(file){const bytes=await fs.promises.readFile(file);return {book:readWorkbook(bytes),hash:digest(bytes)};}
+async function readLiveWorkbook(file,layout){
+  if(process.platform!=='win32')return null;
+  const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'atlas-arrec-read-'));
+  try{
+    const input=path.join(dir,'request.json');
+    await fs.promises.writeFile(input,JSON.stringify({file,sheet:layout.sheet,dateCell:layout.dateCell,entries:layout.entries}),'utf8');
+    const script=path.join(__dirname.replace(/app\.asar$/,'app.asar.unpacked'),'arrecadacao-read-live.ps1');
+    const {stdout}=await execFileAsync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-InputPath',input],
+      {windowsHide:true,timeout:20000,maxBuffer:1024*1024,encoding:'utf8'});
+    const result=JSON.parse(stdout.trim().replace(/^\uFEFF/,''));
+    if(result.error)throw new Error(result.error);
+    return result.found?result:null;
+  }finally{await fs.promises.rm(dir,{recursive:true,force:true});}
+}
 async function executeExcel(plan,progress){
   if(process.platform!=='win32')throw new Error('A gravação requer Windows com Microsoft Excel instalado.');
   const temp=await fs.promises.mkdtemp(path.join(os.tmpdir(),'atlas-arrec-'));
@@ -36,7 +52,7 @@ async function executeExcel(plan,progress){
     });
   }finally{await fs.promises.rm(temp,{recursive:true,force:true});}
 }
-function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=executeExcel,testDefault=DEFAULT_TEST}){
+function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=executeExcel,liveReader=readLiveWorkbook,testDefault=DEFAULT_TEST}){
   const plans=new Map(),running=new Set();
   async function roots(mode,month){
     if(!Number.isInteger(month)||month<1||month>12)throw new Error('Mês inválido.');
@@ -143,6 +159,29 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     if(stat.size>30*1024*1024)throw new Error('PDF excede o limite de 30 MB.');
     return new Uint8Array(await fs.promises.readFile(file));
   }
-  return {list,prepare,run,readPdf,viewPdf};
+  async function catalog(mode,month){
+    const ctx=await context(mode,month);
+    return {folders:{books:ctx.books,pdfs:ctx.pdfs},booksAvailable:ctx.booksAvailable,pdfsAvailable:ctx.pdfsAvailable,
+      books:ctx.booksList,pdfs:ctx.pdfList};
+  }
+  async function openBook(mode,month,name){
+    const ctx=await context(mode,month);
+    if(!basenameOnly(name,/\.(xls|xlsx|xlsm|xlsb)$/i)||!ctx.booksList.includes(name))throw new Error('Planilha inválida.');
+    return path.join(ctx.books,name);
+  }
+  async function compare(mode,month,bookName,pdfName){
+    const paths=await selected(mode,month,bookName,pdfName);
+    const [summary,loaded]=await Promise.all([pdfSummary(paths.pdf),readBook(paths.book)]);
+    if(Number(summary.date.slice(5,7))!==month)throw new Error('Data do crédito fora do mês selecionado.');
+    const year=bookName.match(/\b(20\d{2})\b/);
+    if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano da planilha diferente do PDF.');
+    const layout=comparisonLayout(loaded.book,summary.date);
+    // A failed live read must be visible to the user, never presented as live.
+    let live=null,warning='';
+    try{live=await liveReader(paths.book,layout);}
+    catch(e){warning='Não foi possível consultar o Excel aberto. Exibindo o arquivo salvo. '+e.message;}
+    return {...compareValues(layout,summary,live),source:live?'excel':'saved',warning};
+  }
+  return {list,prepare,run,readPdf,viewPdf,catalog,openBook,compare};
 }
-module.exports={createArrecadacaoService,executeExcel,monthFolder,DEFAULT_TEST};
+module.exports={createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};

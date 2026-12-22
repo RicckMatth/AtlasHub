@@ -26,10 +26,12 @@ jobs:
       - name: Validar script de gravação do Excel
         shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path arrecadacao-excel.ps1), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count) { $errors | Format-List | Out-String | Write-Error; exit 1 }
+          foreach ($file in @('arrecadacao-excel.ps1','arrecadacao-read-live.ps1','excel-running.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { $errors | Format-List | Out-String | Write-Error; exit 1 }
+          }
       - name: Executar testes
         run: npm test
       - name: Compilar EXE

@@ -1,0 +1,138 @@
+(()=>{
+  const api=window.arrecAutomation,$=id=>document.getElementById(id),dialog=$('arrec-review-dialog');
+  if(!api||!dialog)return;
+  const months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const month=$('arrec-review-month'),mode=$('arrec-review-mode'),book=$('arrec-review-select-book'),pdf=$('arrec-review-select-pdf');
+  const enabled=$('arrec-review-enabled'),frame=$('arrec-review-frame'),status=$('arrec-review-status');
+  const productionMonth=$('arrec-production-month'),today=String(new Date().getMonth()+1);
+  for(const [i,name] of months.entries()){
+    month.add(new Option(name,String(i+1)));productionMonth.add(new Option(name,String(i+1)));
+  }
+  month.value=productionMonth.value=today;
+  try{enabled.checked=localStorage.getItem('arrec-compare')!=='off';}catch{}
+  let catalogId=0,selectionId=0,productionId=0,bytes=null,reading=false,interval=null,productionLoaded=false,pending=null;
+  const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const post=(type,data={})=>frame.contentWindow?.postMessage({type,...data},'*');
+  const sendPdf=()=>{if(bytes)post('arrec-pdf-data',{bytes});};
+  window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='arrec-pdf-ready')sendPdf();});
+  frame.addEventListener('load',()=>post('arrec-pdf-ping'));
+  function fill(select,items,preferred,placeholder){
+    select.replaceChildren(new Option(placeholder,''));
+    for(const item of items)select.add(new Option(item,item));
+    select.value=items.includes(preferred)?preferred:items.length===1?items[0]:'';
+  }
+  function message(text,kind=''){
+    status.textContent=text;status.className=kind;
+  }
+  function comparisonMode(){
+    $('arrec-review-results').hidden=!enabled.checked;
+    document.querySelector('.arrec-review-body').classList.toggle('comparison-off',!enabled.checked);
+    if(!enabled.checked){selectionId++;$('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();}
+  }
+  function render(result){
+    const counts=result.items.filter(x=>x.status==='match').length;
+    const source=result.source==='excel'?'Excel aberto ao vivo':'Arquivo salvo';
+    const state=result.status==='match'?'✓ Todos os valores coincidem centavo por centavo.':
+      result.status==='different'?'Há valores divergentes. Confira as linhas destacadas.':'Há células sem valor na planilha.';
+    message(state+' '+counts+'/'+result.items.length+' valores iguais · '+source+' · '+result.date.split('-').reverse().join('/')+
+      (result.warning?' · '+result.warning:''),result.status==='match'&&!result.warning?'good':result.status==='different'?'bad':'');
+    const totals=$('arrec-review-totals'),rows=$('arrec-review-rows');totals.replaceChildren();rows.replaceChildren();
+    const names={credito:'Crédito',repasses:'Repasses',receitas:'Receitas',total:'Total geral'};
+    const labels={match:'✓ Exato',different:'Divergente',missing:'Sem valor',invalid:'Inválido'};
+    for(const item of result.items){
+      if(names[item.id]){
+        const card=document.createElement('div');card.className='arrec-review-total '+(item.status==='match'?'good':'bad');
+        const title=document.createElement('b'),value=document.createElement('strong'),detail=document.createElement('span');
+        title.textContent=names[item.id];value.textContent='PDF R$ '+money(item.expected);
+        detail.textContent='Planilha R$ '+money(item.current)+' · '+labels[item.status];card.append(title,value,detail);totals.append(card);
+      }
+      const row=document.createElement('tr');
+      if(item.status==='match')row.className='written';
+      else if(item.status==='different'||item.status==='invalid')row.className='review-different';
+      for(const value of [item.label+' · '+item.address,money(item.current),money(item.expected),labels[item.status]]){
+        const td=document.createElement('td');td.textContent=value;row.append(td);
+      }
+      rows.append(row);
+    }
+  }
+  async function compare(id){
+    if(!enabled.checked||!book.value||!pdf.value||!dialog.open)return;
+    if(pending?.id===id)return pending.promise;
+    const promise=(async()=>{
+      const result=await api.compare(mode.value,+month.value,book.value,pdf.value);
+      if(id===selectionId&&dialog.open&&enabled.checked)render(result);
+    })();
+    pending={id,promise};
+    try{await promise;}finally{if(pending?.promise===promise)pending=null;}
+  }
+  async function selection(){
+    const id=++selectionId;bytes=null;post('arrec-pdf-clear');
+    $('arrec-review-open-excel').disabled=!book.value;
+    $('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();
+    message(!enabled.checked?'Comparação desativada.':!book.value||!pdf.value?'Selecione a planilha e o PDF.':'Conferindo valores…');
+    if(pdf.value){
+      const {value:name}=pdf;
+      api.viewPdf(mode.value,+month.value,name).then(data=>{if(id===selectionId&&dialog.open){bytes=data;sendPdf();}}).catch(e=>{
+        if(id===selectionId)message(e.message);
+      });
+    }
+    if(enabled.checked&&book.value&&pdf.value){
+      try{await compare(id);}catch(e){if(id===selectionId)message(e.message,'bad');}
+    }
+  }
+  async function load(preferredBook='',preferredPdf=''){
+    const id=++catalogId;++selectionId;bytes=null;post('arrec-pdf-clear');
+    fill(book,[],'','Carregando…');fill(pdf,[],'','Carregando…');
+    $('arrec-review-open-excel').disabled=true;message('Consultando pastas…');
+    try{
+      const data=await api.catalog(mode.value,+month.value);if(id!==catalogId||!dialog.open)return;
+      $('arrec-review-folder').textContent='Planilhas: '+data.folders.books+'  |  PDFs: '+data.folders.pdfs;
+      fill(book,data.books,preferredBook,'Selecione a planilha');
+      fill(pdf,data.pdfs,preferredPdf,'Selecione o PDF');
+      await selection();
+    }catch(e){if(id===catalogId)message(e.message,'bad');}
+  }
+  function open({environment='production',month:chosenMonth=+productionMonth.value,book:chosenBook='',pdf:chosenPdf=''}={}){
+    mode.value=environment;month.value=String(chosenMonth);
+    if(!dialog.open)dialog.showModal();
+    comparisonMode();void load(chosenBook,chosenPdf);
+    clearInterval(interval);
+    interval=setInterval(async()=>{
+      if(!dialog.open||!enabled.checked||!book.value||!pdf.value||reading)return;
+      const id=selectionId;reading=true;
+      try{await compare(id);}catch(e){if(id===selectionId)message(e.message,'bad');}finally{reading=false;}
+    },15000);
+  }
+  window.arrecReview={open};
+  $('arrec-review-close').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{++catalogId;++selectionId;clearInterval(interval);bytes=null;post('arrec-pdf-clear');});
+  mode.onchange=()=>load();month.onchange=()=>load();book.onchange=selection;pdf.onchange=selection;
+  enabled.onchange=()=>{try{localStorage.setItem('arrec-compare',enabled.checked?'on':'off');}catch{}comparisonMode();void selection();};
+  $('arrec-review-refresh').onclick=()=>load(book.value,pdf.value);
+  $('arrec-review-open-excel').onclick=async()=>{
+    try{if(book.value)await api.openBook(mode.value,+month.value,book.value);}
+    catch(e){message(e.message,'bad');}
+  };
+  $('arrec-review-book').onclick=()=>{
+    const name=$('arrec-title').textContent;
+    const match=name.match(/^(0[1-9]|1[0-2])/);
+    open({month:match?+match[1]:+productionMonth.value,book:name});
+  };
+  async function production(){
+    const id=++productionId,root=$('arrec-production-pdfs'),folder=$('arrec-production-folder');
+    root.replaceChildren();folder.textContent='Consultando PDFs de produção…';
+    try{
+      const data=await api.catalog('production',+productionMonth.value);if(id!==productionId)return;
+      productionLoaded=data.pdfsAvailable;
+      folder.textContent=data.folders.pdfs+(data.pdfsAvailable?' · '+data.pdfs.length+' PDF(s)':' · Pasta indisponível');
+      for(const name of data.pdfs){
+        const card=document.createElement('button');card.className='arrec-production-pdf';
+        const title=document.createElement('b'),sub=document.createElement('small');title.textContent=name;sub.textContent='Abrir e comparar →';
+        card.append(title,sub);card.onclick=()=>open({month:+productionMonth.value,pdf:name});root.append(card);
+      }
+    }catch(e){if(id===productionId)folder.textContent=e.message;}
+  }
+  productionMonth.onchange=()=>{productionLoaded=false;void production();};
+  $('arrec-production-refresh').onclick=()=>void production();
+  document.querySelector('[data-page="arrecadacao"]')?.addEventListener('click',()=>{if(!productionLoaded)void production();});
+})();

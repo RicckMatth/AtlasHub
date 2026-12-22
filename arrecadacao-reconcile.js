@@ -74,7 +74,7 @@ function excelDate(cell){
   }
   return validDateBR(cell.v);
 }
-function analyzeWorkbook(book,summary){
+function locateSummary(book,date){
   const sheets=book.SheetNames.filter(n=>normalize(n)==='ARRECADACAO');
   if(sheets.length!==1)throw new Error('Não foi encontrada uma única aba ARRECADAÇÃO.');
   const sheet=sheets[0],ws=book.Sheets[sheet],range=XLSX.utils.decode_range(ws['!ref']||'A1');
@@ -83,10 +83,10 @@ function analyzeWorkbook(book,summary){
   for(let r=0;r<=Math.min(range.e.r,30);r++){
     const label=ws[XLSX.utils.encode_cell({r,c:1})];
     if(normalize(label?.v)!=='DATA')continue;
-    for(let c=2;c<=range.e.c;c++)if(excelDate(ws[XLSX.utils.encode_cell({r,c})])===summary.date)dates.push(c);
+    for(let c=2;c<=range.e.c;c++)if(excelDate(ws[XLSX.utils.encode_cell({r,c})])===date)dates.push({c,r});
   }
   if(dates.length!==1)throw new Error(dates.length?'Data duplicada na planilha.':'Data do crédito não encontrada na planilha.');
-  const col=dates[0],column=XLSX.utils.encode_col(col),rowsByLabel=new Map();
+  const col=dates[0].c,column=XLSX.utils.encode_col(col),dateCell=XLSX.utils.encode_cell(dates[0]),rowsByLabel=new Map();
   for(let r=0;r<=range.e.r;r++){
     const label=ws[XLSX.utils.encode_cell({r,c:1})]?.v;
     if(typeof label!=='string')continue;
@@ -98,6 +98,10 @@ function analyzeWorkbook(book,summary){
     if(unique.length!==1)throw new Error('Linha ausente ou ambígua na planilha: '+id);
     return unique[0];
   }
+  return {sheet,ws,column,dateCell,findRow};
+}
+function analyzeWorkbook(book,summary){
+  const {sheet,ws,column,findRow}=locateSummary(book,summary.date);
   const rows=fields.map(([id,,aliases])=>{
     const {row,label}=findRow(aliases,id),address=column+row,cell=ws[address],current=cellCents(cell),expected=summary.values[id];
     if(current===undefined)throw new Error('Célula não numérica em '+address);
@@ -132,6 +136,34 @@ function analyzeWorkbook(book,summary){
   }
   return {sheet,column,date:summary.date,status,rows,totals,writes};
 }
+// Read-only comparison keeps missing cells distinct from a genuine zero.
+function comparisonLayout(book,date){
+  const {sheet,ws,column,dateCell,findRow}=locateSummary(book,date);
+  const entries=all.map(([id,labels,aliases])=>{
+    const {row,label}=findRow(aliases,id);
+    return {id,label,row,address:column+row};
+  });
+  return {sheet,column,dateCell,entries,ws};
+}
+function compareValues(layout,summary,live){
+  if(live){
+    if(excelDate({v:live.dateValue})!==summary.date)throw new Error('A data mudou no Excel. Salve e atualize a comparação.');
+    if(!Array.isArray(live.cells)||live.cells.length!==layout.entries.length)throw new Error('Leitura incompleta do Excel.');
+  }
+  const items=layout.entries.map((entry,i)=>{
+    const cell=live?live.cells[i]:null;
+    if(live&&(cell.address!==entry.address||normalize(cell.label)!==normalize(entry.label)))
+      throw new Error('A estrutura mudou no Excel. Salve e atualize a comparação.');
+    const raw=live?{v:cell.value,t:typeof cell.value==='number'?'n':'s'}:layout.ws[entry.address];
+    let current=cellCents(raw);
+    if(typeof raw?.v==='number'&&Math.abs(raw.v*100-Math.round(raw.v*100))>0.0001)current=undefined;
+    const expected=summary.values[entry.id];
+    const status=current===null?'missing':current===undefined?'invalid':current===expected?'match':'different';
+    return {...entry,current:current??null,expected,status};
+  });
+  return {sheet:layout.sheet,column:layout.column,date:summary.date,items,
+    status:items.some(i=>i.status==='different'||i.status==='invalid')?'different':items.some(i=>i.status==='missing')?'missing':'match'};
+}
 function validatePlannedTotals(totals){
   if(!Array.isArray(totals)||totals.length!==controls.length)throw new Error('A conferência esperada dos quatro totais está incompleta.');
   for(const t of totals){
@@ -163,4 +195,4 @@ async function pdfSummary(file){
   }finally{await doc.destroy();}
 }
 function readWorkbook(buffer){return XLSX.read(buffer,{type:'buffer',cellFormula:true,cellDates:false});}
-module.exports={normalize,fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,digest,pdfSummary,readWorkbook};
+module.exports={normalize,fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,digest,pdfSummary,readWorkbook,comparisonLayout,compareValues};

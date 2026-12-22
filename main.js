@@ -153,6 +153,14 @@ ipcMain.handle('choose-financial-root',async event=>{
   return true;
 });
 ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>arrecAutomation.list(mode,month,book));
+ipcMain.handle('arrec-review-catalog',async(_,mode,month)=>arrecAutomation.catalog(mode,month));
+ipcMain.handle('arrec-review-compare',async(_,mode,month,book,pdf)=>arrecAutomation.compare(mode,month,book,pdf));
+ipcMain.handle('arrec-review-open',async(_,mode,month,book)=>{
+  const file=await arrecAutomation.openBook(mode,month,book);
+  const error=await shell.openPath(file);
+  if(error)throw new Error('Não foi possível abrir a planilha: '+error);
+  return true;
+});
 ipcMain.handle('arrec-automation-prepare',async(_,mode,month,book,pdf)=>arrecAutomation.prepare(mode,month,book,pdf));
 ipcMain.handle('arrec-automation-view-pdf',async(_,mode,month,name)=>arrecAutomation.viewPdf(mode,month,name));
 ipcMain.handle('arrec-automation-pdf',async(_,token)=>arrecAutomation.readPdf(token));

@@ -80,3 +80,54 @@ function Get-AtlasRunningExcelObjects {
     try { $objects += [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') } catch {}
     return $objects
 }
+
+function Get-WorkbookPathVariants($path) {
+    $fullPath = [IO.Path]::GetFullPath([string]$path).TrimEnd('\')
+    $variants = @($fullPath)
+    # Excel can report a mapped drive path or its UNC equivalent. Expand both
+    # forms so the selected workbook is still found when the same share is
+    # mounted under a different drive letter on this computer.
+    try {
+        $network = New-Object -ComObject WScript.Network
+        $drives = $network.EnumNetworkDrives()
+        for ($index = 0; $index -lt $drives.Count; $index += 2) {
+            $driveRoot = ([string]$drives.Item($index)).TrimEnd('\')
+            $remoteRoot = ([string]$drives.Item($index + 1)).TrimEnd('\')
+            if (!$driveRoot -or !$remoteRoot) { continue }
+            if ($fullPath.StartsWith($driveRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $fullPath.Substring($driveRoot.Length).TrimStart('\')
+                $variants += ($remoteRoot + '\' + $relative).TrimEnd('\')
+            }
+            if ($fullPath.StartsWith($remoteRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $fullPath.Substring($remoteRoot.Length).TrimStart('\')
+                $variants += ($driveRoot + '\' + $relative).TrimEnd('\')
+            }
+        }
+    } catch {}
+    return @($variants | Select-Object -Unique)
+}
+function Find-OpenWorkbook($file) {
+    $targetPaths = @(Get-WorkbookPathVariants $file)
+    foreach ($running in @(Get-AtlasRunningExcelObjects)) {
+        try {
+            # Native window, workbook ROT entry, or Excel.Application.
+            $application = $running
+            try { $application = $running.Application } catch {}
+            $books = $application.Workbooks
+            for ($index = 1; $index -le $books.Count; $index++) {
+                $candidate = $books.Item($index)
+                try {
+                    $candidatePaths = @(Get-WorkbookPathVariants ([string]$candidate.FullName))
+                    foreach ($candidatePath in $candidatePaths) {
+                        foreach ($targetPath in $targetPaths) {
+                            if ([string]::Equals($candidatePath, $targetPath, [StringComparison]::OrdinalIgnoreCase)) {
+                                return @{Application=$application;Workbook=$candidate}
+                            }
+                        }
+                    }
+                } catch {}
+            }
+        } catch {}
+    }
+    return $null
+}

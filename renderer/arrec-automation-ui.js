@@ -4,6 +4,24 @@
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
   let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false;
+  const liveEnabled=$('arrec-live-enabled'),liveStatus=$('arrec-live-status');
+  const liveMoney=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  try{liveEnabled.checked=localStorage.getItem('arrec-automation-compare')!=='off';}catch{}
+  async function compareLive(id){
+    if(!liveEnabled.checked){liveStatus.textContent='Comparação ao vivo desativada. A gravação continua exigindo validação dos totais.';return;}
+    if(!selected||!state?.selectedBook){liveStatus.textContent='Selecione o PDF e a planilha para comparar.';return;}
+    liveStatus.textContent='Comparando os totais com a planilha…';
+    try{
+      const result=await api.compare($('arrec-mode').value,+$('arrec-month').value,state.selectedBook,selected);
+      if(id!==generation||!liveEnabled.checked||!dialog.open||run)return;
+      const totals=result.items.filter(i=>['credito','repasses','receitas','total'].includes(i.id));
+      const prefix=result.source==='excel'?'Excel ao vivo':'Arquivo salvo';
+      liveStatus.textContent=prefix+' · '+totals.map(i=>i.label+' · PDF '+liveMoney(i.expected)+' / planilha '+liveMoney(i.current)+' '+(i.status==='match'?'✓':'≠')).join('  |  ')+(result.warning?' · '+result.warning:'');
+      liveStatus.className='arrec-live-status '+(totals.every(i=>i.status==='match')&&!result.warning?'good':'pending');
+    }catch(e){if(id===generation){liveStatus.textContent='Conferência indisponível · '+e.message;liveStatus.className='arrec-live-status pending';}}
+  }
+  liveEnabled.onchange=()=>{try{localStorage.setItem('arrec-automation-compare',liveEnabled.checked?'on':'off');}catch{};void compareLive(generation);};
+  setInterval(()=>{if(dialog.open&&!run&&selected&&liveEnabled.checked)void compareLive(generation);},15000);
   const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const say=s=>{$('arrec-message').textContent=s;};
   const message=(type,extra={})=>frame.contentWindow?.postMessage({type,...extra},'*');
@@ -23,13 +41,14 @@
     $('arrec-verification-detail').textContent='Selecione um PDF para ver os valores. A execução abre o Excel e compara os totais exatamente antes de salvar.';
     setStage('ETAPA 1/3 · CONFERÊNCIA PRÉVIA');$('arrec-pdf-state').textContent='Aguardando execução';$('arrec-sheet-state').textContent='Aguardando execução';
     $('arrec-progress').value=0;$('arrec-log').replaceChildren();
+    liveStatus.className='arrec-live-status';liveStatus.textContent=liveEnabled.checked?'Selecione um PDF para conferir os totais.':'Comparação ao vivo desativada.';
   }
   function log(s){const li=document.createElement('li');li.textContent=s;$('arrec-log').append(li);}
   function busy(value){
     run=value;
     dialog.classList.toggle('is-running',value);
     $('arrec-run').setAttribute('aria-busy',String(value));
-    for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload'])$(id).disabled=value;
+    for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload','arrec-live-enabled'])$(id).disabled=value;
     $('arrec-pdfs').querySelectorAll('button').forEach(b=>b.disabled=value);
   }
   function drawFiles(){
@@ -132,6 +151,7 @@
     say('Abrindo PDF…');
     const mode=$('arrec-mode').value,month=+$('arrec-month').value,book=state.selectedBook;
     const item=state.pdfs.find(p=>p.name===name);
+    void compareLive(id);
     try{
       const bytes=await api.viewPdf(mode,month,name);if(id!==generation)return;
       pdfBytes=bytes;sendPdf();$('arrec-pdf-state').textContent='PDF carregado · aguardando marcas';

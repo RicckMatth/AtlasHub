@@ -96,12 +96,13 @@
           <div id="automationHistory" class="automation-history"></div>
         </section>
         <section class="page" id="page-arrecadacao">
-          <div class="page-heading"><div><span class="eyebrow">PLANILHAS DE ARRECADAÇÃO</span><h1>Arrecadação</h1><p>Consulte as planilhas da pasta de arrecadação e abra os arquivos no Excel.</p></div></div>
+          <div class="page-heading"><div><span class="eyebrow">PLANILHAS DE ARRECADAÇÃO</span><h1>Arrecadação</h1><p>Consulte as planilhas mensais e os PDFs originais do resumo diário.</p></div></div>
           <div class="finance-toolbar"><div><small>PASTA DE ARRECADAÇÃO</small><p id="arrec-folder">Carregando…</p></div><input id="arrec-search" type="search" placeholder="Buscar planilha ou mês" aria-label="Buscar planilha de arrecadação"><button class="button button-secondary" id="arrec-refresh">↻ Atualizar</button></div>
+          <section class="arrec-production"><div class="arrec-production-head"><div><span class="eyebrow">PRODUÇÃO · RESUMOS ORIGINAIS</span><h2>PDFs de arrecadação</h2></div><label>Mês <select id="arrec-production-month"></select></label><button class="button button-secondary" id="arrec-production-refresh">↻ Atualizar PDFs</button></div><p id="arrec-production-folder"></p><div id="arrec-production-pdfs" class="arrec-production-pdfs"></div></section>
           <div class="arrec-entry"><div><b>Resumo diário de arrecadação</b><small>Compare os PDFs com a coluna da data do crédito e preencha os demonstrativos.</small></div><button class="button button-primary" id="arrec-launch">Abrir automação →</button></div>
           <p id="arrec-status" role="status"></p><div id="arrec-cards" class="finance-cards"></div>
           <section id="arrec-preview" class="finance-preview" hidden>
-            <div class="finance-preview-head"><button class="button button-secondary" id="arrec-back">← Planilhas</button><div><small>PRÉVIA DA PASTA DE TRABALHO</small><h2 id="arrec-title"></h2></div><button class="button button-primary" id="arrec-open">Abrir no Excel ↗</button></div>
+            <div class="finance-preview-head"><button class="button button-secondary" id="arrec-back">← Planilhas</button><div><small>PRÉVIA DA PASTA DE TRABALHO</small><h2 id="arrec-title"></h2></div><button class="button button-secondary" id="arrec-review-book">Comparar com PDF</button><button class="button button-primary" id="arrec-open">Abrir no Excel ↗</button></div>
             <div id="arrec-tabs" class="finance-tabs" aria-label="Abas da planilha"></div>
             <p id="arrec-preview-status" role="status"></p><div id="arrec-grid" class="finance-grid"></div>
             <div class="arrec-pagination"><button class="button button-secondary" id="arrec-prev">← Linhas</button><button class="button button-secondary" id="arrec-next">Linhas →</button><button class="button button-secondary" id="arrec-left">← Colunas</button><button class="button button-secondary" id="arrec-right">Colunas →</button></div>
@@ -202,7 +203,9 @@
         <label class="arrec-book-label">Planilha<select id="arrec-book"></select></label>
         <button class="button button-secondary" id="arrec-root">Pasta de testes</button>
         <button class="button button-secondary" id="arrec-reload">↻ Atualizar</button>
+        <label class="arrec-review-toggle"><input id="arrec-live-enabled" type="checkbox" checked> Comparar ao vivo</label>
       </div>
+      <div id="arrec-live-status" class="arrec-live-status" role="status">Selecione um PDF para conferir os totais.</div>
       <div class="arrec-folders" id="arrec-folders"></div>
       <div class="arrec-work">
         <aside class="arrec-files"><h3>Resumos diários</h3><p id="arrec-list-status" role="status"></p><div id="arrec-pdfs"></div></aside>
@@ -222,11 +225,31 @@
       <footer class="arrec-foot"><div class="arrec-progress"><div id="arrec-message" role="status">Aguardando seleção.</div><progress id="arrec-progress" max="1" value="0"></progress><details><summary>Atividade</summary><ol id="arrec-log"></ol></details></div><button id="arrec-run" class="button button-primary" disabled>Preencher planilha</button></footer>
     </div>
   </dialog>
+  <dialog id="arrec-review-dialog" class="arrec-dialog arrec-review-dialog">
+    <div class="arrec-shell">
+      <header class="arrec-head"><div><small>ATLAS HUB · ARRECADAÇÃO</small><h2>Conferência de PDF e planilha</h2><p>Compare os valores pela data do crédito. A consulta é somente leitura.</p></div><button id="arrec-review-close" class="button button-secondary" aria-label="Fechar">✕</button></header>
+      <div class="arrec-controls">
+        <label>Ambiente<select id="arrec-review-mode"><option value="production">Produção</option><option value="test">Testes</option></select></label>
+        <label>Mês<select id="arrec-review-month"></select></label>
+        <label class="arrec-book-label">Planilha<select id="arrec-review-select-book"></select></label>
+        <label class="arrec-book-label">PDF original<select id="arrec-review-select-pdf"></select></label>
+        <label class="arrec-review-toggle"><input type="checkbox" id="arrec-review-enabled" checked> Comparar valores</label>
+        <button id="arrec-review-open-excel" class="button button-primary">Abrir no Excel ↗</button>
+        <button id="arrec-review-refresh" class="button button-secondary">↻ Atualizar</button>
+      </div>
+      <div id="arrec-review-folder" class="arrec-folders"></div>
+      <div class="arrec-review-body">
+        <section class="arrec-pane"><h3>PDF original</h3><iframe id="arrec-review-frame" title="PDF original de arrecadação" src="atlas-pdf://viewer/arrec.html"></iframe></section>
+        <section id="arrec-review-results" class="arrec-pane"><h3>Comparação com a planilha</h3><div class="arrec-review-scroll"><div id="arrec-review-status" role="status"></div><div id="arrec-review-totals" class="arrec-review-totals"></div><table class="arrec-table"><thead><tr><th>Demonstrativo</th><th>Planilha</th><th>PDF</th><th>Estado</th></tr></thead><tbody id="arrec-review-rows"></tbody></table></div></section>
+      </div>
+    </div>
+  </dialog>
   <script src="app.js"></script>
   <script src="update-offer.js"></script>
   <script src="empty-folders-ui.js"></script>
   <script src="hub.js"></script>
   <script src="daily-run.js"></script>
   <script src="arrec-automation-ui.js"></script>
+  <script src="arrec-review-ui.js"></script>
 </body>
 </html>

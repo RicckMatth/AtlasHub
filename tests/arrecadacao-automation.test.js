@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
 const XLSX=require('xlsx'),{PDFDocument,StandardFonts}=require('pdf-lib');
-const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,pdfSummary,readWorkbook}=require('../arrecadacao-reconcile');
+const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,pdfSummary,readWorkbook,comparisonLayout,compareValues}=require('../arrecadacao-reconcile');
 const {createArrecadacaoService}=require('../arrecadacao-service');
 const fmt=n=>(n/100).toFixed(2).replace('.',',');
 function fixture(){
@@ -30,10 +30,11 @@ test('mostra o Excel durante o preenchimento sem chamar Activate na aplicação 
   assert.match(script, /\$keepOpen\s*=\s*\$true/);
   assert.match(script, /if\s*\(!\$keepOpen\s*-and\s*!\$attachedWorkbook\)/);
   assert.match(script, /Find-OpenWorkbook\s+\$file/);
-  assert.match(script, /Get-WorkbookPathVariants/);
-  assert.match(script, /EnumNetworkDrives/);
+  const discovery=fs.readFileSync(path.join(__dirname,'..','excel-running.ps1'),'utf8');
+  assert.match(discovery, /Get-WorkbookPathVariants/);
+  assert.match(discovery, /EnumNetworkDrives/);
   assert.match(script, /\$attachedWorkbook\s*=\s*\$true/);
-  assert.match(script, /Get-AtlasRunningExcelObjects/);
+  assert.match(discovery, /Get-AtlasRunningExcelObjects/);
 });
 test('compila e consulta a descoberta de instâncias do Excel no Windows', {skip:process.platform!=='win32'},()=>{
   const {spawnSync}=require('node:child_process');
@@ -105,6 +106,21 @@ test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
   ]);
   assert.ok(plan.writes.filter(w=>plan.totals.some(t=>t.address===w.address)).every(w=>w.kind==='credito'));
 });
+test('compara o PDF com células salvas ou abertas sem alterar a planilha',()=>{
+  const {book,ws,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
+  const layout=comparisonLayout(book,summary.date);
+  assert.equal(compareValues(layout,summary).status,'missing');
+  const live={dateValue:ws[layout.dateCell].v,cells:layout.entries.map(e=>({
+    address:e.address,label:e.label,value:values[e.id]/100
+  }))};
+  assert.equal(compareValues(layout,summary,live).status,'match');
+  live.cells[0].value+=0.01;
+  const different=compareValues(layout,summary,live);
+  assert.equal(different.status,'different');assert.equal(different.items[0].status,'different');
+  assert.equal(ws[layout.entries[0].address],undefined);
+  assert.throws(()=>compareValues(layout,summary,{...live,dateValue:1}),/data mudou/i);
+  assert.throws(()=>compareValues(layout,summary,{...live,cells:[]}),/incompleta/i);
+});
 test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-test-'));
   try{
@@ -114,11 +130,15 @@ test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
     XLSX.writeFile(book,file,{bookType:'biff8'});const pdf=path.join(pdfs,'16.12.2026.pdf');await writePdf(pdf,lines);
     assert.equal((await pdfSummary(pdf)).date,'2026-12-16');
     let calls=0;
-    const svc=createArrecadacaoService({getFinancialRoot:async()=>'',testDefault:root,writer:async(plan,emit)=>{
+    const svc=createArrecadacaoService({getFinancialRoot:async()=>'',testDefault:root,liveReader:async()=>null,writer:async(plan,emit)=>{
       calls++;assert.equal(plan.writes.length,18);assert.ok(plan.totals.every(t=>t.planned===t.expected));
       emit({stage:'cell',address:'C11'});return {backup:'backup'};
     }});
     const listed=await svc.list('test',12);assert.equal(listed.pdfs[0].status,'pendente');
+    const catalog=await svc.catalog('test',12);assert.deepEqual(catalog.pdfs,['16.12.2026.pdf']);
+    const comparison=await svc.compare('test',12,name,'16.12.2026.pdf');
+    assert.equal(comparison.source,'saved');assert.equal(comparison.status,'missing');
+    await assert.rejects(()=>svc.compare('test',12,name,'../16.12.2026.pdf'),/válido/);
     assert.ok((await svc.viewPdf('test',12,'16.12.2026.pdf')).length);
     await assert.rejects(()=>svc.viewPdf('test',12,'../16.12.2026.pdf'),/inválido/);
     const plan=await svc.prepare('test',12,name,'16.12.2026.pdf');
@@ -130,5 +150,29 @@ test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
     await svc.run(fresh.token,e=>events.push(e));assert.equal(calls,1);assert.equal(events.at(-1).stage,'done');
     fs.copyFileSync(pdf,path.join(pdfs,'duplicado.pdf'));
     await assert.rejects(()=>svc.prepare('test',12,name,'16.12.2026.pdf'),/outro PDF/);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+test('produção lista originais e compara cada PDF pela data com o Excel aberto',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-prod-'));
+  try{
+    const base=path.join(root,'01 - ARRECADAÇÃO'),pdfs=path.join(base,'Resumo diário de arrecadação','12 - DEZEMBRO');
+    fs.mkdirSync(pdfs,{recursive:true});
+    const {book,ws,lines,values}=fixture(),name='12- DEZEMBRO- ARREC.xls';
+    ws.D6={t:'n',v:ws.C6.v+1};ws['!ref']='A1:D45';
+    XLSX.writeFile(book,path.join(base,name),{bookType:'biff8'});
+    await writePdf(path.join(pdfs,'16.12.pdf'),lines);
+    await writePdf(path.join(pdfs,'17.12.pdf'),lines.map(s=>s.replace('16/12/2026','17/12/2026')));
+    const original=fs.readFileSync(path.join(base,name));
+    const svc=createArrecadacaoService({getFinancialRoot:async()=>root,liveReader:async(file,layout)=>({
+      dateValue:layout.column==='C'?ws.C6.v:ws.D6.v,
+      cells:layout.entries.map(e=>({address:e.address,label:e.label,value:values[e.id]/100}))
+    })});
+    assert.deepEqual((await svc.catalog('production',12)).pdfs,['16.12.pdf','17.12.pdf']);
+    const first=await svc.compare('production',12,name,'16.12.pdf');
+    const second=await svc.compare('production',12,name,'17.12.pdf');
+    assert.equal(first.source,'excel');assert.equal(first.status,'match');assert.equal(first.column,'C');
+    assert.equal(second.status,'match');assert.equal(second.column,'D');
+    assert.deepEqual(fs.readFileSync(path.join(base,name)),original);
+    assert.equal(await svc.openBook('production',12,name),path.join(base,name));
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
