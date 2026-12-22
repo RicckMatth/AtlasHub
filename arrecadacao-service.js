@@ -126,7 +126,7 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
       if(digest(bookBytes)!==p.bookHash||digest(pdfBytes)!==p.pdfHash)throw new Error('Os arquivos mudaram. Atualize a prévia antes de preencher.');
       const result=await writer({file:p.book,hash:p.bookHash,sheet:p.analysis.sheet,column:p.analysis.column,
         writes:p.analysis.writes,rows:p.analysis.rows,totals:p.analysis.totals},event=>emit({stage:'write',...event}));
-      emit({stage:'done',message:'Demonstrativos gravados e somas conferidas com o PDF. As células de total não foram gravadas.',backup:result.backup});
+      emit({stage:'done',message:'Demonstrativos e crédito conferidos com o PDF. Os demais totais e o GR foram preservados.',backup:result.backup});
       return result;
     }finally{running.delete(key);}
   }

@@ -74,20 +74,32 @@ try {
         $label = [string]$sheet.Cells.Item(([int]$r.row), 2).Value2
         if ((Normalize-Label $label) -ne (Normalize-Label $r.label)) { throw 'O rotulo de uma linha mudou.' }
         if ((Normalize-Label $label) -match '^(GR|TOTAL|VALORTOTAL|SALDO)') { throw 'Linha protegida.' }
+        if ([string]$r.address -ne ([string]$plan.column + [string]$r.row)) { throw 'Endereco de demonstrativo invalido.' }
         $allowed[[string]$r.address] = $true
     }
+    $credit = @($plan.totals | Where-Object { $_.id -eq 'credito' })
+    if ($credit.Count -ne 1 -or [string]$credit[0].address -ne ([string]$plan.column + [string]$credit[0].row) -or
+        (Normalize-Label $credit[0].label) -ne 'VALORTOTALDOCREDITO') { throw 'Controle de credito invalido.' }
+    $creditLabel = [string]$sheet.Cells.Item(([int]$credit[0].row), 2).Value2
+    if ((Normalize-Label $creditLabel) -ne 'VALORTOTALDOCREDITO') { throw 'A linha do credito mudou.' }
     foreach ($w in $plan.writes) {
         $address = [string]$w.address
-        if (!$allowed.ContainsKey($address)) { throw 'Celula fora dos demonstrativos.' }
+        if ($w.kind -eq 'credito') {
+            if ($address -ne [string]$credit[0].address -or [int]$w.row -ne [int]$credit[0].row -or
+                [long]$w.cents -ne [long]$credit[0].expected) { throw 'Gravacao de credito invalida.' }
+        } elseif (!$allowed.ContainsKey($address)) { throw 'Celula fora dos demonstrativos.' }
         $cell = $sheet.Range($address)
         if ($cell.HasFormula) { throw ('Formula protegida em ' + $address) }
         if ((Normalize-Label ([string]$sheet.Cells.Item(([int]$w.row),2).Value2)) -ne (Normalize-Label $w.label)) { throw 'Rotulo alterado.' }
         $cell.Value2 = [double]([double]$w.cents / 100.0)
-        Send-Event @{type='progress';stage='cell';address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
+        Send-Event @{type='progress';stage='cell';kind=[string]$w.kind;address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
     }
     $excel.CalculateFullRebuild()
     foreach ($r in $plan.rows) {
         if ((To-Cents ($sheet.Range([string]$r.address).Value2)) -ne [long]$r.expected) { throw ('Divergencia na celula ' + $r.address) }
+    }
+    if ((To-Cents ($sheet.Range([string]$credit[0].address).Value2)) -ne [long]$credit[0].expected) {
+        throw ('O credito em ' + $credit[0].address + ' nao confere com o PDF. O original foi preservado.')
     }
     foreach ($t in $plan.totals) {
         $address = [string]$t.address

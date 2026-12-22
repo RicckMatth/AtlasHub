@@ -34,22 +34,23 @@ test('lê valores e data do crédito, rejeita totais incorretos e datas inválid
   assert.throws(()=>parseSummary(lines.join('\n').replace('16/12/2026','31/02/2026')));
   assert.throws(()=>parseSummary(lines.join('\n').replace('TOTAL (REPASSES + RECEITAS)...... : '+fmt(values.total),'TOTAL (REPASSES + RECEITAS)...... : 0,00')));
 });
-test('planeja apenas demonstrativos sem alterar GR, totais ou fórmulas',()=>{
+test('planeja demonstrativos e crédito sem alterar GR, demais totais ou fórmulas',()=>{
   const {book,ws,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
   ws.C17={t:'n',f:'SUM(C11:C15)',v:0};
   let plan=analyzeWorkbook(book,summary);
-  assert.equal(plan.status,'pendente');assert.equal(plan.writes.length,17);
-  assert.ok(plan.writes.every(w=>!['C7','C17','C34','C36','C41'].includes(w.address)));
+  assert.equal(plan.status,'pendente');assert.equal(plan.writes.length,18);
+  assert.deepEqual(plan.writes.find(w=>w.kind==='credito'),{kind:'credito',row:7,label:'VALOR TOTAL DO CREDITO',address:'C7',cents:values.credito});
+  assert.ok(plan.writes.every(w=>!['C17','C34','C36','C41'].includes(w.address)));
   assert.equal(ws.C17.f,'SUM(C11:C15)');assert.equal(ws.C41.v,'GR123');
   ws.C11={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
   ws.C11={t:'n',v:values.cnt/100};assert.equal(analyzeWorkbook(book,summary).status,'parcial');
   fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
-  assert.equal(analyzeWorkbook(book,summary).status,'preenchido'); // célula de controle vazia é preservada
+  assert.equal(analyzeWorkbook(book,summary).status,'parcial'); // crédito ainda não preenchido
   ws.C7={t:'n',v:values.credito/100};
   assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
   ws.C7={t:'n',f:'SUM(C17,C34)',v:0};
-  assert.equal(analyzeWorkbook(book,summary).status,'preenchido'); // fórmula e cache não são usados como valor de destino
+  assert.equal(analyzeWorkbook(book,summary).status,'conferir'); // fórmula protegida, requer recálculo
   ws.C7={t:'n',v:values.credito/100};
   ws.C17={t:'n',v:999};assert.equal(analyzeWorkbook(book,summary).status,'divergente');
   ws.C17={t:'n',v:values.repasses/100};ws.C34={t:'n',v:values.receitas/100};ws.C36={t:'n',v:values.total/100};
@@ -64,8 +65,10 @@ test('valida somas previstas pelo PDF sem exigir conteúdo nas células de total
   assert.throws(()=>validatePlannedTotals(plan.totals.map((t,i)=>i? t:{...t,planned:t.planned+1})),/soma prevista/i);
   fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
   const complete=analyzeWorkbook(book,summary);
-  assert.equal(complete.status,'preenchido');
-  assert.equal(complete.writes.length,0);
+  assert.equal(complete.status,'parcial');
+  assert.equal(complete.writes.length,1);assert.equal(complete.writes[0].kind,'credito');
+  ws.C7={t:'n',v:values.credito/100};
+  assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
   assert.equal(ws.C34.f,'SUM(C21:C33)');assert.equal(ws.C36.f,'C17+C34');
 });
 test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
@@ -74,7 +77,7 @@ test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
     ['credito',values.credito,values.credito],['repasses',values.repasses,values.repasses],
     ['receitas',values.receitas,values.receitas],['total',values.total,values.total]
   ]);
-  assert.ok(plan.writes.every(w=>!plan.totals.some(t=>t.address===w.address)));
+  assert.ok(plan.writes.filter(w=>plan.totals.some(t=>t.address===w.address)).every(w=>w.kind==='credito'));
 });
 test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-test-'));
@@ -86,7 +89,7 @@ test('lista, prepara e impede gravação quando o arquivo muda',async()=>{
     assert.equal((await pdfSummary(pdf)).date,'2026-12-16');
     let calls=0;
     const svc=createArrecadacaoService({getFinancialRoot:async()=>'',testDefault:root,writer:async(plan,emit)=>{
-      calls++;assert.equal(plan.writes.length,17);assert.ok(plan.totals.every(t=>t.planned===t.expected));
+      calls++;assert.equal(plan.writes.length,18);assert.ok(plan.totals.every(t=>t.planned===t.expected));
       emit({stage:'cell',address:'C11'});return {backup:'backup'};
     }});
     const listed=await svc.list('test',12);assert.equal(listed.pdfs[0].status,'pendente');
