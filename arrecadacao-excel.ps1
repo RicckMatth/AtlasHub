@@ -38,7 +38,7 @@ function Assert-PlannedTotals($plan) {
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
-$temp = $null; $lock = $null; $ownsLock = $false; $publishing = $false; $totalFormulas = @{}
+$backup = $null; $lock = $null; $ownsLock = $false; $saveStarted = $false; $totalFormulas = @{}
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $checked = @(Assert-PlannedTotals $plan)
@@ -50,19 +50,21 @@ try {
         $ownsLock = $true
     } catch { throw 'A planilha esta em uso por outra execucao ou existe uma trava de execucao anterior.' }
     if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha foi alterada. Atualize a previa.' }
-    # Do not replace a workbook currently open for editing.
+    # Back up the file before opening it for direct Excel editing.
     Assert-WorkbookAvailable $file
-    $temp = Join-Path $dir ('.atlas-' + [Guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($file))
-    [IO.File]::Copy($file, $temp, $false)
-    if ((File-Hash $temp) -ne $plan.hash) { throw 'A copia nao corresponde ao original.' }
-    Send-Event @{type='progress';stage='copy';message='Copia de trabalho criada.'}
+    $backupDir = Join-Path $dir 'Atlas_Backups'
+    $backup = Save-AtlasLatestBackup -Workbook $file -BackupDirectory $backupDir -ExpectedHash $plan.hash
+    Send-Event @{type='progress';stage='backup';message=('Backup atualizado em ' + $backup)}
+    if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou apos o backup. Atualize a previa.' }
+    Assert-WorkbookAvailable $file
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
     $excel.EnableEvents = $false
     $excel.AutomationSecurity = 3
-    $book = $excel.Workbooks.Open($temp, 0, $false)
-    if ($book.ReadOnly) { throw 'A copia foi aberta somente para leitura.' }
+    $book = $excel.Workbooks.Open($file, 0, $false)
+    if ($book.ReadOnly) { throw 'A planilha foi aberta somente para leitura.' }
+    if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou antes da edicao. Atualize a previa.' }
     $sheet = $book.Worksheets.Item([string]$plan.sheet)
     if ($sheet.ProtectContents) { throw 'A aba esta protegida.' }
     foreach ($t in $plan.totals) {
@@ -113,7 +115,11 @@ try {
         }
     }
     $checked = @(Assert-PlannedTotals $plan)
+    if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou durante a execucao. A gravacao foi cancelada.' }
+    Send-Event @{type='progress';stage='save';message='Salvando diretamente na planilha original pelo Excel.'}
+    $saveStarted = $true
     $book.Save()
+    if (!$book.Saved) { throw 'O Excel nao confirmou o salvamento.' }
     foreach ($t in $checked) {
         Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Soma dos demonstrativos conferida com o PDF em ' + $t.address)}
     }
@@ -123,22 +129,17 @@ try {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($book); $book = $null
     $excel.Quit()
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel); $excel = $null
-    if ((File-Hash $file) -ne $plan.hash) { throw 'O original mudou durante a execucao. Nenhuma substituicao foi feita.' }
-    Assert-WorkbookAvailable $file
-    $backupDir = Join-Path $dir 'Atlas_Backups'
-    $publishing = $true
-    $backup = Publish-AtlasWorkbook -Source $temp -Destination $file -BackupDirectory $backupDir -ExpectedHash $plan.hash
-    $temp = $null
     Send-Event @{type='result';ok=$true;backup=$backup}
 } catch {
     $message = $_.Exception.Message
-    if ($publishing -and $temp -and [IO.File]::Exists($temp)) { $message += ' A copia preenchida foi mantida em ' + $temp + '.' }
+    if ($saveStarted) {
+        $message += ' O salvamento foi iniciado. Confira a planilha antes de repetir. Backup anterior: ' + $backup + '.'
+    }
     Send-Event @{type='result';ok=$false;error=$message}
     exit 1
 } finally {
     if ($book) { try { $book.Close($false) } catch {} }
     if ($excel) { try { $excel.Quit() } catch {} }
-    if (!$publishing -and $temp -and (Test-Path -LiteralPath $temp)) { try { Remove-Item -LiteralPath $temp -Force } catch {} }
     if ($lockStream) { $lockStream.Dispose() }
     if ($ownsLock) { try { Remove-Item -LiteralPath $lock -Force } catch {} }
     if ($sheet) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) }

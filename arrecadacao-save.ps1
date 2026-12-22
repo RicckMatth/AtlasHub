@@ -1,5 +1,5 @@
 function Get-AtlasFileHash([string]$Path) {
-    $stream = [IO.File]::OpenRead($Path)
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     $sha = [Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose(); $stream.Dispose() }
@@ -7,6 +7,48 @@ function Get-AtlasFileHash([string]$Path) {
 function Test-AtlasFileHash([string]$Path, [string]$Hash) {
     try { return [IO.File]::Exists($Path) -and (Get-AtlasFileHash $Path) -eq $Hash }
     catch { return $false }
+}
+
+# Keep one rolling backup per workbook. Reuse the latest legacy backup if present.
+function Save-AtlasLatestBackup {
+    param([string]$Workbook, [string]$BackupDirectory, [string]$ExpectedHash)
+    if (!(Test-AtlasFileHash $Workbook $ExpectedHash)) { throw 'A planilha mudou antes do backup. Atualize a previa.' }
+    [IO.Directory]::CreateDirectory($BackupDirectory) | Out-Null
+    $name = [IO.Path]::GetFileNameWithoutExtension($Workbook)
+    $ext = [IO.Path]::GetExtension($Workbook)
+    $latest = Join-Path $BackupDirectory ($name + '.latest' + $ext)
+    if (![IO.File]::Exists($latest)) {
+        $pattern = '^' + [Regex]::Escape($name) + '-\d{8}-\d{6}-[0-9a-f]{8,32}' + [Regex]::Escape($ext) + '$'
+        $candidate = $null
+        foreach ($path in [IO.Directory]::GetFiles($BackupDirectory)) {
+            if ([IO.Path]::GetFileName($path) -match $pattern) {
+                if (!$candidate -or [IO.File]::GetLastWriteTimeUtc($path) -gt [IO.File]::GetLastWriteTimeUtc($candidate)) { $candidate = $path }
+            }
+        }
+        if ($candidate) { $latest = $candidate }
+    }
+    $temp = Join-Path $BackupDirectory ('.atlas-backup-' + [Guid]::NewGuid().ToString('N') + $ext)
+    try {
+        [IO.File]::Copy($Workbook, $temp, $false)
+        if (!(Test-AtlasFileHash $temp $ExpectedHash) -or !(Test-AtlasFileHash $Workbook $ExpectedHash)) {
+            throw 'A copia de seguranca nao corresponde a planilha. Nenhuma gravacao foi iniciada.'
+        }
+        if ([IO.File]::Exists($latest)) {
+            $previousHash = Get-AtlasFileHash $latest
+            $previous = Publish-AtlasWorkbook -Source $temp -Destination $latest -BackupDirectory $BackupDirectory -ExpectedHash $previousHash
+            if (!(Test-AtlasFileHash $latest $ExpectedHash)) { throw ('Nao foi possivel confirmar o backup. Confira ' + $previous) }
+            if ($previous -and $previous -ne $latest -and (Test-AtlasFileHash $previous $previousHash)) {
+                try { [IO.File]::Delete($previous) }
+                catch { throw ('O backup foi atualizado, mas nao foi possivel remover a copia anterior em ' + $previous + '. Nenhuma gravacao foi iniciada.') }
+            }
+        } else {
+            [IO.File]::Move($temp, $latest)
+        }
+        if (!(Test-AtlasFileHash $latest $ExpectedHash)) { throw 'Nao foi possivel confirmar o backup.' }
+        return $latest
+    } finally {
+        if ([IO.File]::Exists($temp)) { try { [IO.File]::Delete($temp) } catch {} }
+    }
 }
 
 # Keep the original recoverable even on shares that do not support ReplaceFile.

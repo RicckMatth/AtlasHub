@@ -179,7 +179,7 @@
       say('✓ Planilha salva. Backup em '+result.backup);log('Backup: '+result.backup);
       $('arrec-verification').classList.remove('is-pending','is-bad');$('arrec-verification').classList.add('is-good');
       $('arrec-verification-icon').textContent='✓';$('arrec-verification-title').textContent='Planilha salva · somas conferidas';
-      $('arrec-verification-detail').textContent='Os demonstrativos, o crédito e as somas conferem com o PDF. Os demais totais e a linha GR foram preservados. Backup criado em '+result.backup;
+      $('arrec-verification-detail').textContent='A planilha original foi salva pelo Excel. Os demonstrativos, o crédito e as somas conferem com o PDF. Os demais totais e a linha GR foram preservados. Último backup em '+result.backup;
       $('arrec-progress').value=$('arrec-progress').max;$('arrec-run').textContent='Concluído';
       plan=null;busy(false);
       const book=state.selectedBook;
@@ -189,7 +189,7 @@
         if(fresh.selectedBook===book){state=fresh;drawFiles();}
       } catch {log('Planilha salva. Atualize a lista para consultar o novo estado.');}
     }catch(e){
-      // The Excel writer works on a temporary copy. Discard its visual progress on failure.
+      // Discard visual progress on failure. The writer reports if saving already started.
       const checkingOnly=plan?.status==='conferir';
       if(plan)drawPlan();
       $('arrec-verification').classList.remove('is-good','is-pending');$('arrec-verification').classList.add('is-bad');
