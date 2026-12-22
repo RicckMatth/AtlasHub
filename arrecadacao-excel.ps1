@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'arrecadacao-save.ps1')
+. (Join-Path $PSScriptRoot 'excel-running.ps1')
 function Send-Event($eventData) {
     [Console]::WriteLine(($eventData | ConvertTo-Json -Compress -Depth 8))
     [Console]::Out.Flush()
@@ -19,7 +20,7 @@ function Assert-WorkbookAvailable($file) {
     try {
         $probe = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
         $probe.Dispose()
-    } catch { throw ('Nao foi possivel acessar a planilha para gravacao. Feche o Excel e verifique as permissoes da pasta e do arquivo. ' + $_.Exception.Message) }
+    } catch { throw ('Nao foi possivel acessar a planilha para gravacao. O Excel aberto nao foi localizado nesta sessao. Verifique se o arquivo esta em uso em outro computador ou sem permissao de gravacao. ' + $_.Exception.Message) }
 }
 function Get-WorkbookPathVariants($path) {
     $fullPath = [IO.Path]::GetFullPath([string]$path).TrimEnd('\')
@@ -47,25 +48,29 @@ function Get-WorkbookPathVariants($path) {
     return @($variants | Select-Object -Unique)
 }
 function Find-OpenWorkbook($file) {
-    try { $application = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') }
-    catch { return $null }
     $targetPaths = @(Get-WorkbookPathVariants $file)
-    try {
-        for ($index = 1; $index -le $application.Workbooks.Count; $index++) {
-            $candidate = $application.Workbooks.Item($index)
-            try {
-                $candidatePaths = @(Get-WorkbookPathVariants ([string]$candidate.FullName))
-                foreach ($candidatePath in $candidatePaths) {
-                    foreach ($targetPath in $targetPaths) {
-                        if ([string]::Equals($candidatePath, $targetPath, [StringComparison]::OrdinalIgnoreCase)) {
-                            return @{Application=$application;Workbook=$candidate}
+    foreach ($running in @(Get-AtlasRunningExcelObjects)) {
+        try {
+            # Native window, workbook ROT entry, or Excel.Application.
+            $application = $running
+            try { $application = $running.Application } catch {}
+            $books = $application.Workbooks
+            for ($index = 1; $index -le $books.Count; $index++) {
+                $candidate = $books.Item($index)
+                try {
+                    $candidatePaths = @(Get-WorkbookPathVariants ([string]$candidate.FullName))
+                    foreach ($candidatePath in $candidatePaths) {
+                        foreach ($targetPath in $targetPaths) {
+                            if ([string]::Equals($candidatePath, $targetPath, [StringComparison]::OrdinalIgnoreCase)) {
+                                return @{Application=$application;Workbook=$candidate}
+                            }
                         }
                     }
-                }
-            } catch {}
-        }
-    } catch {}
-    return @{Application=$application;Workbook=$null}
+                } catch {}
+            }
+        } catch {}
+    }
+    return $null
 }
 function Assert-PlannedTotals($plan) {
     if (@($plan.totals).Count -ne 4) { throw 'A conferencia dos quatro totais esta incompleta. O original foi preservado.' }

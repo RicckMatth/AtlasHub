@@ -33,6 +33,17 @@ test('mostra o Excel durante o preenchimento sem chamar Activate na aplicação 
   assert.match(script, /Get-WorkbookPathVariants/);
   assert.match(script, /EnumNetworkDrives/);
   assert.match(script, /\$attachedWorkbook\s*=\s*\$true/);
+  assert.match(script, /Get-AtlasRunningExcelObjects/);
+});
+test('compila e consulta a descoberta de instâncias do Excel no Windows', {skip:process.platform!=='win32'},()=>{
+  const {spawnSync}=require('node:child_process');
+  const helper=path.join(__dirname,'..','excel-running.ps1');
+  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-Command',
+    '$ErrorActionPreference="Stop"; . $env:ATLAS_EXCEL_DISCOVERY_TEST; Initialize-AtlasExcelDiscovery; $null = [AtlasExcelDiscovery]::RunningObjects()'],
+    {encoding:'utf8',timeout:60000,env:{...process.env,ATLAS_EXCEL_DISCOVERY_TEST:helper}});
+  assert.equal(result.status,0,result.stderr||result.stdout||result.error?.message);
+  const build=require('../package.json').build;
+  assert.ok(build.files.includes('excel-running.ps1')&&build.asarUnpack.includes('excel-running.ps1'));
 });
 async function writePdf(file,lines){
   const doc=await PDFDocument.create(),page=doc.addPage([800,900]),font=await doc.embedFont(StandardFonts.Helvetica);

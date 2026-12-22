@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.39",
+  "version": "0.3.40",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -56,7 +56,8 @@
       "arrecadacao-service.js",
       "arrecadacao-excel.ps1",
       "arrecadacao-save.ps1",
-      "daily-folder-batches.js"
+      "daily-folder-batches.js",
+      "excel-running.ps1"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"
@@ -84,7 +85,8 @@
       "financeiro-reader.js",
       "workbook-session-worker.js",
       "arrecadacao-excel.ps1",
-      "arrecadacao-save.ps1"
+      "arrecadacao-save.ps1",
+      "excel-running.ps1"
     ]
   }
 }
