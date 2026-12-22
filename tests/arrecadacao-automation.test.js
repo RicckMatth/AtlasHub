@@ -3,6 +3,18 @@ const XLSX=require('xlsx'),{PDFDocument,StandardFonts}=require('pdf-lib');
 const {fields,controls,parseMoney,parseSummary,analyzeWorkbook,validatePlannedTotals,pdfSummary,readWorkbook,comparisonLayout,compareValues}=require('../arrecadacao-reconcile');
 const {createArrecadacaoService}=require('../arrecadacao-service');
 const fmt=n=>(n/100).toFixed(2).replace('.',',');
+test('localiza selos pelo rótulo e pelo valor, inclusive em fragmentos separados',async()=>{
+  const {locateAmounts}=await import('../renderer/arrec-pdf-locator.mjs');
+  const part=(str,x,y,width)=>({str,transform:[1,0,0,1,x,y],width,height:10});
+  const entries=[{id:'credito',pdfLabels:['VALOR TOTAL DO CREDITO']},{id:'receitas',pdfLabels:['VALOR TOTAL DAS RECEITAS']}];
+  const positions=locateAmounts([
+    part('VALOR TOTAL DO CRÉDITO.....',10,100,150),part(':',165,100,3),part('4.907.265,75',180,100,72),
+    part('VALOR TOTAL DAS RECEITAS : 4.549.614,39',10,70,240),
+    part('TOTAL INDEFINIDO : 0,00',10,40,100)
+  ],entries);
+  assert.deepEqual(positions.map(p=>[p.id,p.cents,p.x]),[['credito',490726575,252],['receitas',454961439,250]]);
+  assert.equal(locateAmounts([part('VALOR TOTAL DO CREDITO : 0,00',0,10,100)],entries)[0].cents,0);
+});
 function fixture(){
   const values=Object.fromEntries(fields.map(([id],i)=>[id,(i+1)*100]));
   values.repasses=fields.slice(0,5).reduce((s,[id])=>s+values[id],0);
@@ -51,6 +63,23 @@ async function writePdf(file,lines){
   lines.forEach((line,i)=>page.drawText(line,{x:30,y:865-i*20,size:10,font}));
   fs.writeFileSync(file,await doc.save());
 }
+test('localiza todos os demonstrativos e totais no texto real de um PDF',async()=>{
+  const {book,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
+  const layout=comparisonLayout(book,summary.date);
+  const {locateAmounts}=await import('../renderer/arrec-pdf-locator.mjs');
+  const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-stamps-')),file=path.join(temp,'resumo.pdf');
+  try{
+    await writePdf(file,lines);
+    const doc=await pdfjs.getDocument({data:new Uint8Array(fs.readFileSync(file)),verbosity:0}).promise;
+    try{
+      const content=await (await doc.getPage(1)).getTextContent();
+      const marks=locateAmounts(content.items,layout.entries);
+      assert.equal(marks.length,layout.entries.length);
+      for(const mark of marks)assert.equal(mark.cents,values[mark.id]);
+    }finally{await doc.destroy();}
+  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+});
 test('lê valores e data do crédito, rejeita totais incorretos e datas inválidas',()=>{
   const {lines,values}=fixture();const s=parseSummary(lines.join('\n'));
   assert.equal(s.date,'2026-12-16');assert.equal(s.values.total,values.total);

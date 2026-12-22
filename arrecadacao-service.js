@@ -13,7 +13,7 @@ async function readLiveWorkbook(file,layout){
   const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'atlas-arrec-read-'));
   try{
     const input=path.join(dir,'request.json');
-    await fs.promises.writeFile(input,JSON.stringify({file,sheet:layout.sheet,dateCell:layout.dateCell,entries:layout.entries}),'utf8');
+    await fs.promises.writeFile(input,JSON.stringify({file,files:layout.files,probe:!!layout.probe,activate:!!layout.activate,sheet:layout.sheet,dateCell:layout.dateCell,entries:layout.entries}),'utf8');
     const script=path.join(__dirname.replace(/app\.asar$/,'app.asar.unpacked'),'arrecadacao-read-live.ps1');
     const {stdout}=await execFileAsync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-InputPath',input],
       {windowsHide:true,timeout:20000,maxBuffer:1024*1024,encoding:'utf8'});
@@ -191,6 +191,17 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     catch(e){warning='Não foi possível consultar o Excel aberto. Exibindo o arquivo salvo. '+e.message;}
     return {...compareValues(layout,summary,live),source:live?'excel':'saved',warning};
   }
-  return {list,prepare,run,readPdf,viewPdf,catalog,openBook,compare};
+  async function isBookOpen(mode,month,name){
+    const file=await openBook(mode,month,name);
+    return !!(await liveReader(file,{probe:true,activate:true}));
+  }
+  async function openBooks(mode,month){
+    const ctx=await context(mode,month);
+    if(!ctx.booksList.length)return [];
+    const files=ctx.booksList.map(name=>path.join(ctx.books,name));
+    const result=await liveReader('',{files});
+    return (result?.openFiles||[]).map(file=>path.basename(file)).filter(name=>ctx.booksList.includes(name));
+  }
+  return {list,prepare,run,readPdf,viewPdf,catalog,openBook,isBookOpen,openBooks,compare};
 }
 module.exports={createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};

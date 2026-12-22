@@ -106,9 +106,10 @@ function Get-WorkbookPathVariants($path) {
     } catch {}
     return @($variants | Select-Object -Unique)
 }
-function Find-OpenWorkbook($file) {
+function Find-OpenWorkbook($file, $runningObjects = $null) {
     $targetPaths = @(Get-WorkbookPathVariants $file)
-    foreach ($running in @(Get-AtlasRunningExcelObjects)) {
+    if ($null -eq $runningObjects) { $runningObjects = @(Get-AtlasRunningExcelObjects) }
+    foreach ($running in @($runningObjects)) {
         try {
             # Native window, workbook ROT entry, or Excel.Application.
             $application = $running

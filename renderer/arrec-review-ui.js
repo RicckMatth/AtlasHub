@@ -11,6 +11,7 @@
   month.value=productionMonth.value=today;
   try{enabled.checked=localStorage.getItem('arrec-compare')!=='off';}catch{}
   let catalogId=0,selectionId=0,productionId=0,bytes=null,reading=false,interval=null,productionLoaded=false,pending=null,productionData=null;
+  let loadedReviewId='',reviewResult=null;
   const cardsFrame=$('arrec-production-pdfs');
   function sendCards(){
     cardsFrame.contentWindow?.postMessage({type:'arrec-cards-list',files:productionData?.files||[],
@@ -33,8 +34,22 @@
   });
   const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const post=(type,data={})=>frame.contentWindow?.postMessage({type,...data},'*');
-  const sendPdf=()=>{if(bytes)post('arrec-pdf-data',{bytes});};
-  window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='arrec-pdf-ready')sendPdf();});
+  const sendPdf=()=>{if(bytes)post('arrec-pdf-data',{bytes,reviewId:String(selectionId)});};
+  const sendReview=()=>{
+    if(loadedReviewId!==String(selectionId))return;
+    $('arrec-review-stamp-status').textContent=enabled.checked&&reviewResult?.source==='excel'?'Posicionando selos…':'Selos aguardando vínculo com o Excel.';
+    post('arrec-pdf-review',{reviewId:loadedReviewId,items:enabled.checked&&reviewResult?.source==='excel'?reviewResult.items:null});
+  };
+  window.addEventListener('message',e=>{
+    if(e.source!==frame.contentWindow)return;
+    if(e.data?.type==='arrec-pdf-ready')sendPdf();
+    if(e.data?.type==='arrec-pdf-loaded'&&e.data.reviewId===String(selectionId)){loadedReviewId=e.data.reviewId;sendReview();}
+    if(e.data?.type==='arrec-pdf-review-located'&&e.data.reviewId===String(selectionId)&&enabled.checked&&reviewResult?.source==='excel'){
+      $('arrec-review-stamp-status').textContent=e.data.count===e.data.total?
+        '✓ '+e.data.count+' valores localizados no PDF. Passe o cursor sobre um selo para ver a comparação.':
+        e.data.count+' de '+e.data.total+' valores localizados. Os demais permanecem na tabela para conferência.';
+    }
+  });
   frame.addEventListener('load',()=>post('arrec-pdf-ping'));
   function fill(select,items,preferred,placeholder){
     select.replaceChildren(new Option(placeholder,''));
@@ -50,6 +65,11 @@
     if(!enabled.checked){selectionId++;$('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();}
   }
   function render(result){
+    reviewResult=result;sendReview();
+    if(result.source!=='excel'){
+      message('Abra a planilha selecionada no Excel para vincular a conferência ao vivo.'+(result.warning?' '+result.warning:''),'');
+      $('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();return;
+    }
     const counts=result.items.filter(x=>x.status==='match').length;
     const source=result.source==='excel'?'Excel aberto ao vivo':'Arquivo salvo';
     const state=result.status==='match'?'✓ Todos os valores coincidem centavo por centavo.':
@@ -86,7 +106,8 @@
     try{await promise;}finally{if(pending?.promise===promise)pending=null;}
   }
   async function selection(){
-    const id=++selectionId;bytes=null;post('arrec-pdf-clear');
+    const id=++selectionId;bytes=null;loadedReviewId='';reviewResult=null;post('arrec-pdf-clear');
+    $('arrec-review-stamp-status').textContent=enabled.checked?'Selos aguardando vínculo com o Excel.':'Comparação desativada.';
     $('arrec-review-open-excel').disabled=!book.value;
     $('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();
     message(!enabled.checked?'Comparação desativada.':!book.value||!pdf.value?'Selecione a planilha e o PDF.':'Conferindo valores…');
@@ -97,7 +118,7 @@
       });
     }
     if(enabled.checked&&book.value&&pdf.value){
-      try{await compare(id);}catch(e){if(id===selectionId)message(e.message,'bad');}
+      try{await compare(id);}catch(e){if(id===selectionId){reviewResult=null;sendReview();$('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();message(e.message,'bad');}}
     }
   }
   async function load(preferredBook='',preferredPdf=''){
@@ -110,6 +131,13 @@
       fill(book,data.books,preferredBook,'Selecione a planilha');
       fill(pdf,data.pdfs,preferredPdf,'Selecione o PDF');
       await selection();
+      if(data.books.length>1){
+        void api.openBooks(mode.value,+month.value).then(open=>{
+          if(id!==catalogId||!dialog.open)return;
+          for(const option of book.options)if(open.includes(option.value))option.textContent=option.value+' · Excel aberto';
+          if(!book.value&&open.length===1){book.value=open[0];void selection();}
+        }).catch(()=>{});
+      }
     }catch(e){if(id===catalogId)message(e.message,'bad');}
   }
   function open({environment='production',month:chosenMonth=+productionMonth.value,book:chosenBook='',pdf:chosenPdf=''}={}){
@@ -120,8 +148,8 @@
     interval=setInterval(async()=>{
       if(!dialog.open||!enabled.checked||!book.value||!pdf.value||reading)return;
       const id=selectionId;reading=true;
-      try{await compare(id);}catch(e){if(id===selectionId)message(e.message,'bad');}finally{reading=false;}
-    },15000);
+      try{await compare(id);}catch(e){if(id===selectionId){reviewResult=null;sendReview();$('arrec-review-totals').replaceChildren();$('arrec-review-rows').replaceChildren();message(e.message,'bad');}}finally{reading=false;}
+    },5000);
   }
   window.arrecReview={open};
   $('arrec-review-close').onclick=()=>dialog.close();
@@ -130,8 +158,16 @@
   enabled.onchange=()=>{try{localStorage.setItem('arrec-compare',enabled.checked?'on':'off');}catch{}comparisonMode();void selection();};
   $('arrec-review-refresh').onclick=()=>load(book.value,pdf.value);
   $('arrec-review-open-excel').onclick=async()=>{
-    try{if(book.value)await api.openBook(mode.value,+month.value,book.value);}
+    const button=$('arrec-review-open-excel');
+    try{
+      if(!book.value)return;
+      button.disabled=true;
+      await api.openBook(mode.value,+month.value,book.value);
+      message('Aguardando vínculo com o Excel aberto…');
+      if(enabled.checked&&pdf.value)await compare(selectionId);
+    }
     catch(e){message(e.message,'bad');}
+    finally{button.disabled=!book.value;}
   };
   $('arrec-review-book').onclick=()=>{
     const name=$('arrec-title').textContent;

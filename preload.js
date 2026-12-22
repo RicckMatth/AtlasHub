@@ -6,6 +6,7 @@ setAccountViewerAutoCopy:enabled=>ipcRenderer.invoke('account-viewer-auto-copy',
 
 contextBridge.exposeInMainWorld('arrecAutomation',{
   catalog:(mode,month)=>ipcRenderer.invoke('arrec-review-catalog',mode,month),
+  openBooks:(mode,month)=>ipcRenderer.invoke('arrec-review-open-books',mode,month),
   compare:(mode,month,book,pdf)=>ipcRenderer.invoke('arrec-review-compare',mode,month,book,pdf),
   openBook:(mode,month,book)=>ipcRenderer.invoke('arrec-review-open',mode,month,book),
   list:(mode,month,book)=>ipcRenderer.invoke('arrec-automation-list',mode,month,book),

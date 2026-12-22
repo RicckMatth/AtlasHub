@@ -141,7 +141,7 @@ function comparisonLayout(book,date){
   const {sheet,ws,column,dateCell,findRow}=locateSummary(book,date);
   const entries=all.map(([id,labels,aliases])=>{
     const {row,label}=findRow(aliases,id);
-    return {id,label,row,address:column+row};
+    return {id,label,row,address:column+row,pdfLabels:labels};
   });
   return {sheet,column,dateCell,entries,ws};
 }

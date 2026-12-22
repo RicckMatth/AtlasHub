@@ -140,6 +140,8 @@
 .arrec-review-total span{font-size:11px}.arrec-review-total strong{font-size:15px}
 .arrec-review-body .arrec-table td:first-child,.arrec-review-body .arrec-table th:first-child{text-align:left}
 .arrec-review-body .arrec-table td{font-size:12px}
+.arrec-review-legend{font-size:11px;font-weight:500;color:#486254;margin-left:8px}
+.arrec-stamp-status{padding:5px 12px;font-size:11px;color:#486254;background:#f1f6f2}
 @media(max-width:850px){.arrec-review-body{grid-template-columns:1fr;grid-template-rows:minmax(260px,1fr) minmax(260px,1fr);overflow:auto}.arrec-review-body.comparison-off{grid-template-rows:1fr}}
 .arrec-review-body [hidden],.arrec-review-dialog [hidden]{display:none!important}
 .arrec-table tr.review-different{background:#fff0e8;color:#943e24}

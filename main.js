@@ -10,7 +10,7 @@ function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
     if(url.hostname!=='viewer')return new Response('Not found',{status:404});
-    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js'],'arrec-cards.html':['renderer','arrec-cards.html'],'arrec-cards.js':['renderer','arrec-cards.js']};
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js'],'arrec-pdf-locator.mjs':['renderer','arrec-pdf-locator.mjs'],'arrec-cards.html':['renderer','arrec-cards.html'],'arrec-cards.js':['renderer','arrec-cards.js']};
     let file=local[name]?path.join(__dirname,...local[name]):'';
     if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
     const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);
@@ -155,8 +155,10 @@ ipcMain.handle('choose-financial-root',async event=>{
 ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>arrecAutomation.list(mode,month,book));
 ipcMain.handle('arrec-review-catalog',async(_,mode,month)=>arrecAutomation.catalog(mode,month));
 ipcMain.handle('arrec-review-compare',async(_,mode,month,book,pdf)=>arrecAutomation.compare(mode,month,book,pdf));
+ipcMain.handle('arrec-review-open-books',async(_,mode,month)=>arrecAutomation.openBooks(mode,month));
 ipcMain.handle('arrec-review-open',async(_,mode,month,book)=>{
   const file=await arrecAutomation.openBook(mode,month,book);
+  if(await arrecAutomation.isBookOpen(mode,month,book))return true;
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha: '+error);
   return true;
