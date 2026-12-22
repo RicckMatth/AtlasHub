@@ -33,6 +33,8 @@ function Save-AtlasLatestBackup {
         $sourceStream = [IO.File]::Open($Workbook, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
         $backupStream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         $sourceStream.CopyTo($backupStream); $backupStream.Flush($true)
+        $backupStream.Dispose(); $backupStream = $null
+        $sourceStream.Dispose(); $sourceStream = $null
         if (!(Test-AtlasFileHash $temp $ExpectedHash) -or !(Test-AtlasFileHash $Workbook $ExpectedHash)) {
             throw 'A copia de seguranca nao corresponde a planilha. Nenhuma gravacao foi iniciada.'
         }
