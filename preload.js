@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('arrecAutomation',{
   prepare:(mode,month,book,pdf)=>ipcRenderer.invoke('arrec-automation-prepare',mode,month,book,pdf),
   pdf:token=>ipcRenderer.invoke('arrec-automation-pdf',token),
   viewPdf:(mode,month,name)=>ipcRenderer.invoke('arrec-automation-view-pdf',mode,month,name),
+  undoStatus:(mode,month,book)=>ipcRenderer.invoke('arrec-automation-undo-status',mode,month,book),
+  undo:(mode,month,book,journal)=>ipcRenderer.invoke('arrec-automation-undo',mode,month,book,journal),
   run:(token,testTotals=false)=>ipcRenderer.invoke('arrec-automation-run',token,testTotals),
   chooseRoot:()=>ipcRenderer.invoke('arrec-automation-root'),
   onProgress:fn=>ipcRenderer.on('arrec-automation-progress',(_,data)=>fn(data))

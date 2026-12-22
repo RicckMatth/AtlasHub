@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.44",
+  "version": "0.3.45",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -54,6 +54,8 @@
       "daily-offer-preload.js",
       "arrecadacao-reconcile.js",
       "arrecadacao-service.js",
+      "arrecadacao-undo.ps1",
+      "arrecadacao-undo-common.ps1",
       "arrecadacao-excel.ps1",
       "arrecadacao-save.ps1",
       "daily-folder-batches.js",
@@ -85,6 +87,8 @@
     "asarUnpack": [
       "financeiro-reader.js",
       "workbook-session-worker.js",
+      "arrecadacao-undo.ps1",
+      "arrecadacao-undo-common.ps1",
       "arrecadacao-excel.ps1",
       "arrecadacao-save.ps1",
       "excel-running.ps1",

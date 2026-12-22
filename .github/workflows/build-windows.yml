@@ -26,7 +26,7 @@ jobs:
       - name: Validar script de gravação do Excel
         shell: pwsh
         run: |
-          foreach ($file in @('arrecadacao-excel.ps1','arrecadacao-read-live.ps1','excel-running.ps1')) {
+          foreach ($file in @('arrecadacao-excel.ps1','arrecadacao-undo.ps1','arrecadacao-undo-common.ps1','arrecadacao-read-live.ps1','excel-running.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null

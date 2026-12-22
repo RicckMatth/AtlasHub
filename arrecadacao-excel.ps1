@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'arrecadacao-save.ps1')
 . (Join-Path $PSScriptRoot 'excel-running.ps1')
+. (Join-Path $PSScriptRoot 'arrecadacao-undo-common.ps1')
 function Send-Event($eventData) {
     [Console]::WriteLine(($eventData | ConvertTo-Json -Compress -Depth 8))
     [Console]::Out.Flush()
@@ -43,8 +44,9 @@ function Assert-PlannedTotals($plan) {
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
+$journal = $null; $undoAvailable = $false
 $backup = $null; $lock = $null; $ownsLock = $false; $attachedWorkbook = $false; $saveStarted = $false; $keepOpen = $false
-$totalFormulas = @{}; $originalValues = @{}; $excelSettings = $null
+$totalFormulas = @{}; $originalValues = @{}; $changedAddresses = @(); $excelSettings = $null
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $checked = @(Assert-PlannedTotals $plan)
@@ -112,6 +114,21 @@ try {
         (Normalize-Label $credit[0].label) -ne 'VALORTOTALDOCREDITO') { throw 'Controle de credito invalido.' }
     $creditLabel = [string]$sheet.Cells.Item(([int]$credit[0].row), 2).Value2
     if ((Normalize-Label $creditLabel) -ne 'VALORTOTALDOCREDITO') { throw 'A linha do credito mudou.' }
+    # Capture every original value before the first change, including blanks and zeroes.
+    $journalCells = @()
+    foreach ($w in $plan.writes) {
+        $address = [string]$w.address
+        if ($address -notmatch '^[A-Z]{1,3}[1-9][0-9]{0,3}$') { throw 'Endereco invalido para desfazer.' }
+        $cell = $sheet.Range($address)
+        if ($cell.HasFormula) { throw ('Formula protegida em ' + $address) }
+        if (!$originalValues.ContainsKey($address)) {
+            $originalValues[$address] = $cell.Value2
+            $journalCells += @{address=$address;before=$cell.Value2;afterCents=[long]$w.cents}
+        }
+    }
+    if ($journalCells.Count) {
+        $journal = New-AtlasUndoJournal -Workbook $file -Sheet ([string]$plan.sheet) -Cells $journalCells
+    }
     foreach ($w in $plan.writes) {
         $address = [string]$w.address
         if ($w.kind -eq 'credito') {
@@ -124,6 +141,7 @@ try {
         if (!$originalValues.ContainsKey($address)) { $originalValues[$address] = $cell.Value2 }
         Send-Event @{type='progress';stage='cell-start';address=$address;message=('Escrevendo na planilha ' + $address)}
         $cell.Value2 = [double]([double]$w.cents / 100.0)
+        $changedAddresses += $address
         Send-Event @{type='progress';stage='cell';kind=[string]$w.kind;address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
         Start-Sleep -Milliseconds 90
     }
@@ -162,16 +180,21 @@ try {
     $saveStarted = $true
     $book.Save()
     if (!$book.Saved) { throw 'O Excel nao confirmou o salvamento.' }
+    if ($journal) {
+        try { Set-AtlasUndoMarker $journal 'ready'; $undoAvailable = $true }
+        catch { Send-Event @{type='progress';stage='undo-warning';message='Planilha salva, mas nao foi possivel habilitar o desfazer. Confira o backup.'} }
+    }
     foreach ($t in $checked) {
         Send-Event @{type='progress';stage='total';address=$t.address;id=$t.id;cents=$t.cents;expected=$t.expected;message=('Total calculado pelo Excel em ' + $t.address)}
     }
     $keepOpen = $true
-    Send-Event @{type='result';ok=$true;backup=$backup}
+    Send-Event @{type='result';ok=$true;backup=$backup;undoAvailable=$undoAvailable}
 } catch {
     $message = $_.Exception.Message
-    if ($attachedWorkbook -and !$saveStarted -and $book -and $sheet -and $originalValues.Count -gt 0) {
+    if ($journal -and !$saveStarted) { try { Set-AtlasUndoMarker $journal 'aborted' } catch {} }
+    if ($attachedWorkbook -and !$saveStarted -and $book -and $sheet -and $changedAddresses.Count -gt 0) {
         try {
-            foreach ($address in $originalValues.Keys) { $sheet.Range([string]$address).Value2 = $originalValues[$address] }
+            foreach ($address in $changedAddresses) { $sheet.Range([string]$address).Value2 = $originalValues[$address] }
             $excel.CalculateFullRebuild()
             $message += ' As células alteradas durante esta tentativa foram restauradas na planilha aberta.'
         } catch { $message += ' Confira a planilha aberta antes de continuar. A restauração em memória não foi confirmada.' }

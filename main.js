@@ -169,6 +169,10 @@ ipcMain.handle('arrec-automation-pdf',async(_,token)=>arrecAutomation.readPdf(to
 ipcMain.handle('arrec-automation-run',async(event,token,testTotals=false)=>arrecAutomation.run(token,data=>{
   if(!event.sender.isDestroyed())event.sender.send('arrec-automation-progress',data);
 },{testTotals:testTotals===true}));
+ipcMain.handle('arrec-automation-undo-status',async(_,mode,month,book)=>arrecAutomation.undoStatus(mode,month,book));
+ipcMain.handle('arrec-automation-undo',async(event,mode,month,book,journal)=>arrecAutomation.undo(mode,month,book,journal,data=>{
+  if(!event.sender.isDestroyed())event.sender.send('arrec-automation-progress',data);
+}));
 ipcMain.handle('arrec-automation-root',async event=>{
   const win=BrowserWindow.fromWebContents(event.sender);
   const options={title:'Selecionar pasta de testes de arrecadação',defaultPath:config().arrecTestRoot||String.raw`U:\Testes\Arrecadação`,properties:['openDirectory']};

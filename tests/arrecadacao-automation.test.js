@@ -240,3 +240,25 @@ test('produção lista originais e compara cada PDF pela data com o Excel aberto
     assert.equal(await svc.openBook('production',12,name),path.join(base,name));
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('desfazer usa apenas o último registro confirmado e não ignora gravação incerta',async()=>{
+  const {latestUndoJournal}=require('../arrecadacao-service');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-undo-'));
+  try{
+    const file=path.join(root,'12- DEZEMBRO- ARREC.xls'),dir=path.join(root,'Atlas_Backups');
+    fs.mkdirSync(dir);fs.writeFileSync(file,'workbook');
+    const prefix=path.basename(file)+'.atlas-undo.';
+    const name=n=>prefix+String(n).padStart(21,'0')+'-'+String(n).padStart(32,'0')+'.json';
+    const record={version:1,workbook:path.basename(file),sheet:'ARRECADAÇÃO',cells:[{address:'C11',before:null,afterCents:100}]};
+    const put=n=>fs.writeFileSync(path.join(dir,name(n)),JSON.stringify(record));
+    const mark=(n,m)=>fs.writeFileSync(path.join(dir,name(n)+'.'+m),'');
+    assert.equal(await latestUndoJournal(file),null);
+    put(1);mark(1,'ready');
+    assert.equal((await latestUndoJournal(file)).name,name(1));
+    put(2);await assert.rejects(()=>latestUndoJournal(file),/sem confirmação/);
+    mark(2,'aborted');assert.equal((await latestUndoJournal(file)).name,name(1));
+    put(3);mark(3,'ready');assert.equal((await latestUndoJournal(file)).name,name(3));
+    mark(3,'undone');assert.equal((await latestUndoJournal(file)).name,name(1));
+    mark(1,'undone');assert.equal(await latestUndoJournal(file),null);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

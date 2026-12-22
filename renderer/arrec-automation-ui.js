@@ -3,7 +3,7 @@
   if(!api||!$('arrec-dialog'))return;
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente','divergente-pdf':'Totais do PDF divergentes',revisar:'Revisar','sem-planilha':'Sem planilha'};
-  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0;
+  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0,undoRecord=null,undoArmed=false,undoing=false,undoRequest=0;
   const cardFrame=$('arrec-card-frame');
   function sendCards(){
     cardFrame.contentWindow?.postMessage({type:'arrec-cards-list',revision:fileRevision,
@@ -52,6 +52,22 @@
   frame.addEventListener('load',()=>message('arrec-pdf-ping'));
   months.forEach((m,i)=>$('arrec-month').add(new Option(m,String(i+1))));
   $('arrec-month').value=String(new Date().getMonth()+1);
+  function resetUndo(){
+    ++undoRequest;undoRecord=null;undoArmed=false;
+    $('arrec-undo').disabled=true;$('arrec-undo').textContent='↶ Desfazer preenchimento';
+    $('arrec-undo').title='Disponível após um preenchimento registrado nesta planilha.';
+  }
+  async function refreshUndo(){
+    resetUndo();
+    const request=undoRequest,book=state?.selectedBook;
+    if(!book)return;
+    try{
+      const record=await api.undoStatus($('arrec-mode').value,+$('arrec-month').value,book);
+      if(request!==undoRequest||!dialog.open)return;
+      undoRecord=record;$('arrec-undo').disabled=!record||run;
+      if(record)$('arrec-undo').title='Último preenchimento · '+record.sheet+' · '+record.count+' célula(s)';
+    }catch(e){if(request===undoRequest)$('arrec-undo').title=e.message;}
+  }
   function reset(){
     plan=null;selected='';pdfBytes=null;armed=false;message('arrec-pdf-clear');
     $('arrec-compare').hidden=true;$('arrec-empty').hidden=false;$('arrec-run').disabled=true;
@@ -70,17 +86,18 @@
     dialog.classList.toggle('is-running',value);
     $('arrec-run').setAttribute('aria-busy',String(value));
     for(const id of ['arrec-close','arrec-mode','arrec-month','arrec-book','arrec-root','arrec-reload','arrec-live-enabled'])$(id).disabled=value;
+    $('arrec-undo').disabled=value||!undoRecord;
     sendCards();
   }
   function drawFiles(){
     sendCards();
   }
   async function load(book){
-    const id=++generation;++fileRevision;reset();state=null;drawFiles();$('arrec-list-status').textContent='Buscando documentos…';say('Consultando pastas…');
+    const id=++generation;++fileRevision;resetUndo();reset();state=null;drawFiles();$('arrec-list-status').textContent='Buscando documentos…';say('Consultando pastas…');
     $('arrec-root').hidden=$('arrec-mode').value!=='test';
     try{
       const s=await api.list($('arrec-mode').value,+$('arrec-month').value,book||'');if(id!==generation)return;
-      state=s;const selectBook=$('arrec-book');selectBook.replaceChildren(new Option('Selecione a planilha',''));
+      state=s;void refreshUndo();const selectBook=$('arrec-book');selectBook.replaceChildren(new Option('Selecione a planilha',''));
       s.books.forEach(b=>selectBook.add(new Option(b,b)));selectBook.value=s.selectedBook||'';
       $('arrec-folders').textContent='Planilhas: '+s.folders.books+'  |  PDFs: '+s.folders.pdfs;
       const pending=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status)).length;
@@ -101,6 +118,7 @@
       cell(tr,r.address);cell(tr,r.label);cell(tr,money(r.current));cell(tr,money(r.expected));cell(tr,r.conflict?'Divergente':r.current===r.expected?'✓':'Pendente');
       if(r.current===r.expected)tr.className='written';rows.append(tr);
     }
+    const pdfDifferent=plan.status==='divergente-pdf';
     const totals=$('arrec-totals');totals.replaceChildren();
     for(const t of plan.totals){
       const line=document.createElement('div');line.className='arrec-total';line.dataset.address=t.address;
@@ -117,7 +135,6 @@
     const summary=$('arrec-verification'),pdfCloses=plan.totals.every(t=>t.planned===t.expected);
     const totalsCurrentExact=plan.totals.every(t=>t.current===t.expected&&!t.formula);
     summary.classList.toggle('is-good',plan.status==='preenchido'&&totalsCurrentExact);
-    const pdfDifferent=plan.status==='divergente-pdf';
     summary.classList.toggle('is-bad',plan.status==='divergente'||pdfDifferent);
     summary.classList.toggle('is-pending',!(plan.status==='preenchido'&&totalsCurrentExact)&&plan.status!=='divergente'&&!pdfDifferent);
     $('arrec-verification-icon').textContent=plan.status==='divergente'||pdfDifferent?'!':plan.status==='preenchido'&&totalsCurrentExact?'✓':'≈';
@@ -163,6 +180,7 @@
   }
   async function select(name){
     if(run||!state)return;
+    undoArmed=false;$('arrec-undo').textContent='↶ Desfazer preenchimento';
     const id=++generation;reset();selected=name;drawFiles();
     $('arrec-empty').hidden=true;$('arrec-compare').hidden=false;
     $('arrec-sheet-title').textContent='Planilha';
@@ -187,11 +205,12 @@
   $('arrec-launch').onclick=()=>{dialog.showModal();load();};
   $('arrec-close').onclick=()=>dialog.close();
   dialog.addEventListener('cancel',e=>{if(run)e.preventDefault();});
-  dialog.addEventListener('close',()=>{++generation;reset();});
+  dialog.addEventListener('close',()=>{++generation;resetUndo();reset();});
   $('arrec-mode').onchange=()=>load();$('arrec-month').onchange=()=>load();$('arrec-book').onchange=()=>load($('arrec-book').value);
   $('arrec-reload').onclick=()=>load(state?.selectedBook);
   $('arrec-root').onclick=async()=>{try{if(await api.chooseRoot())await load();}catch(e){say(e.message);}};
   api.onProgress(e=>{
+    if(undoing){if(e.message){say(e.message);log(e.message);}return;}
     if(!run||!plan)return;
     say(e.message||'Processando…');if(e.message)log(e.message);
     if(e.stage==='backup'){setStage('ETAPA 1/3 · BACKUP ATUALIZADO');$('arrec-verification-title').textContent='Backup pronto · abrindo o Excel';}
@@ -241,6 +260,29 @@
       $('arrec-verification-detail').textContent='Comparação exata, sem tolerância de centavos. Fórmulas e GR permanecem intactos.';
     }
   });
+  $('arrec-undo').onclick=async()=>{
+    if(run||!undoRecord||!state?.selectedBook)return;
+    if(!undoArmed){
+      undoArmed=true;$('arrec-undo').textContent='Confirmar desfazer';
+      say('Confirme para restaurar as '+undoRecord.count+' células do último preenchimento em '+state.selectedBook+'. Alterações posteriores nessas células impedirão a operação.');
+      return;
+    }
+    const record=undoRecord,book=state.selectedBook,mode=$('arrec-mode').value,month=+$('arrec-month').value;
+    undoArmed=false;undoing=true;busy(true);$('arrec-run').disabled=true;
+    $('arrec-undo').textContent='Desfazendo…';
+    try{
+      const result=await api.undo(mode,month,book,record.name);
+      busy(false);undoing=false;
+      await load(book);
+      const detail=result.marked===false?' Confira o registro de desfazer antes de repetir.':'';
+      say('✓ Preenchimento desfeito e planilha salva. Backup em '+result.backup+'.'+detail);
+      log('Preenchimento desfeito. Backup: '+result.backup);
+    }catch(e){
+      busy(false);undoing=false;
+      say('Não foi possível desfazer. '+e.message);log(e.message);
+      void refreshUndo();
+    }
+  };
   $('arrec-run').onclick=async()=>{
     const testTotals=plan?.canTestTotals&&plan.status==='divergente-pdf'&&$('arrec-mode').value==='test';
     if(run||!plan||(!plan.writes.length&&plan.status!=='conferir'&&!testTotals))return;
@@ -255,7 +297,7 @@
     busy(true);$('arrec-run').disabled=true;armed=false;
     try{
       const result=await api.run(plan.token,!!testTotals);
-      say((result.testTotals?'Teste salvo com divergência nos totais do PDF. Backup em ':'✓ Planilha salva. Backup em ')+result.backup);log('Backup: '+result.backup);
+      say((result.testTotals?'Teste salvo com divergência nos totais do PDF. Backup em ':'✓ Planilha salva. Backup em ')+result.backup+(result.undoAvailable===false?' · Desfazer indisponível para esta execução.':''));log('Backup: '+result.backup);
       $('arrec-verification').classList.remove('is-pending','is-bad');$('arrec-verification').classList.add('is-good');
       $('arrec-verification-icon').textContent='✓';$('arrec-verification-title').textContent='Planilha salva · somas conferidas';
       $('arrec-verification-detail').textContent='A planilha original foi salva pelo Excel. Os quatro totais coincidem com o PDF centavo por centavo. Fórmulas e GR foram preservados. Último backup em '+result.backup;
@@ -266,7 +308,7 @@
       }
       $('arrec-progress').value=$('arrec-progress').max;$('arrec-run').textContent='Concluído';
       setStage(result.testTotals?'CONCLUÍDO · DIVERGÊNCIA IDENTIFICADA':'CONCLUÍDO · TOTAIS EXATOS');$('arrec-sheet-state').textContent='Salvo e conferido';$('arrec-pdf-state').textContent=result.testTotals?'Totais divergentes ≠':'Valores marcados ✓';
-      plan=null;busy(false);
+      plan=null;busy(false);void refreshUndo();
       const book=state.selectedBook;
       // Refresh status without discarding the completed activity report.
       try {

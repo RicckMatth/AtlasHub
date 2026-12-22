@@ -30,7 +30,7 @@ async function executeExcel(plan,progress){
   try{
     await fs.promises.writeFile(input,JSON.stringify(plan),'utf8');
     return await new Promise((resolve,reject)=>{
-      const script=path.join(__dirname.replace(/app\.asar$/,'app.asar.unpacked'),'arrecadacao-excel.ps1');
+      const script=path.join(__dirname.replace(/app\.asar$/,'app.asar.unpacked'),plan.action==='undo'?'arrecadacao-undo.ps1':'arrecadacao-excel.ps1');
       const proc=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-InputPath',input],{windowsHide:true});
       let buffer='',stderr='',result=null;
       const line=text=>{
@@ -52,6 +52,20 @@ async function executeExcel(plan,progress){
       });
     });
   }finally{await fs.promises.rm(temp,{recursive:true,force:true});}
+}
+async function latestUndoJournal(file){
+  const dir=path.join(path.dirname(file),'Atlas_Backups'),prefix=path.basename(file)+'.atlas-undo.';
+  let names;
+  try{names=await fs.promises.readdir(dir);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  const candidates=names.filter(n=>n.startsWith(prefix)&&/^\d{21}-[a-f0-9]{32}\.json$/.test(n.slice(prefix.length)))
+    .filter(n=>!names.includes(n+'.aborted')&&!names.includes(n+'.undone')).sort().reverse();
+  if(!candidates.length)return null;
+  const name=candidates[0];
+  if(!names.includes(name+'.ready'))throw new Error('O último preenchimento ficou sem confirmação. Confira a planilha e o backup antes de desfazer.');
+  const record=JSON.parse(await fs.promises.readFile(path.join(dir,name),'utf8'));
+  if(record.version!==1||record.workbook!==path.basename(file)||!Array.isArray(record.cells)||!record.cells.length)
+    throw new Error('Registro de desfazer inválido. Confira a pasta Atlas_Backups.');
+  return {name,createdUtc:record.createdUtc,sheet:record.sheet,count:record.cells.length};
 }
 function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=executeExcel,liveReader=readLiveWorkbook,testDefault=DEFAULT_TEST}){
   const plans=new Map(),running=new Set(),reviewCache=new Map();
@@ -204,6 +218,20 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     const result=await liveReader('',{files});
     return (result?.openFiles||[]).map(file=>path.basename(file)).filter(name=>ctx.booksList.includes(name));
   }
-  return {list,prepare,run,readPdf,viewPdf,catalog,openBook,isBookOpen,openBooks,compare};
+  async function undoStatus(mode,month,name){
+    if(!name)return null;
+    return latestUndoJournal(await openBook(mode,month,name));
+  }
+  async function undo(mode,month,name,journalName,emit=()=>{}){
+    const file=await openBook(mode,month,name),key=path.resolve(file).toLowerCase();
+    if(running.has(key))throw new Error('Esta planilha já está sendo processada.');
+    running.add(key);
+    try{
+      const journal=await latestUndoJournal(file);
+      if(!journal||journal.name!==journalName)throw new Error('O último preenchimento mudou. Atualize a tela.');
+      return await writer({action:'undo',file,journalName:journal.name},emit);
+    }finally{running.delete(key);}
+  }
+  return {list,prepare,run,readPdf,viewPdf,catalog,openBook,isBookOpen,openBooks,compare,undoStatus,undo};
 }
-module.exports={createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};
+module.exports={latestUndoJournal,createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};
