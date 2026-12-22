@@ -53,7 +53,16 @@ async function executeExcel(plan,progress){
   }finally{await fs.promises.rm(temp,{recursive:true,force:true});}
 }
 function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=executeExcel,liveReader=readLiveWorkbook,testDefault=DEFAULT_TEST}){
-  const plans=new Map(),running=new Set();
+  const plans=new Map(),running=new Set(),reviewCache=new Map();
+  async function reviewRead(file,reader){
+    const stat=await fs.promises.stat(file),key=file+'|'+reader.name,stamp=stat.size+':'+stat.mtimeMs+':'+stat.ctimeMs;
+    const cached=reviewCache.get(key);
+    if(cached?.stamp===stamp)return cached.promise;
+    const promise=reader(file);
+    reviewCache.set(key,{stamp,promise});
+    if(reviewCache.size>64)reviewCache.delete(reviewCache.keys().next().value);
+    try{return await promise;}catch(error){if(reviewCache.get(key)?.promise===promise)reviewCache.delete(key);throw error;}
+  }
   async function roots(mode,month){
     if(!Number.isInteger(month)||month<1||month>12)throw new Error('Mês inválido.');
     if(!['test','production'].includes(mode))throw new Error('Ambiente inválido.');
@@ -171,7 +180,7 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
   }
   async function compare(mode,month,bookName,pdfName){
     const paths=await selected(mode,month,bookName,pdfName);
-    const [summary,loaded]=await Promise.all([pdfSummary(paths.pdf),readBook(paths.book)]);
+    const [summary,loaded]=await Promise.all([reviewRead(paths.pdf,pdfSummary),reviewRead(paths.book,readBook)]);
     if(Number(summary.date.slice(5,7))!==month)throw new Error('Data do crédito fora do mês selecionado.');
     const year=bookName.match(/\b(20\d{2})\b/);
     if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano da planilha diferente do PDF.');
