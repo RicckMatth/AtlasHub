@@ -58,16 +58,23 @@ try {
     if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou apos o backup. Atualize a previa.' }
     Assert-WorkbookAvailable $file
     $excel = New-Object -ComObject Excel.Application
-    $excel.Visible = $false
+    $excel.Visible = $true
+    $excel.WindowState = -4137
     $excel.DisplayAlerts = $false
     $excel.EnableEvents = $false
+    $excel.ScreenUpdating = $true
     $excel.AutomationSecurity = 3
+    Send-Event @{type='progress';stage='open';message='Abrindo a planilha original no Excel para preenchimento ao vivo.'}
     $book = $excel.Workbooks.Open($file, 0, $false)
     if ($book.ReadOnly) { throw 'A planilha foi aberta somente para leitura.' }
     # Excel may normalize metadata while opening. The original hash was checked
     # immediately before Open and the workbook is now locked by this Excel session.
     $sheet = $book.Worksheets.Item([string]$plan.sheet)
     if ($sheet.ProtectContents) { throw 'A aba esta protegida.' }
+    $book.Activate()
+    $sheet.Activate()
+    $excel.Activate()
+    Send-Event @{type='progress';stage='open';message='Excel aberto. Conferindo os demonstrativos e a coluna da data.'}
     foreach ($t in $plan.totals) {
         $cell = $sheet.Range([string]$t.address)
         $totalFormulas[[string]$t.address] = if ($cell.HasFormula) { [string]$cell.Formula } else { $null }
@@ -94,8 +101,10 @@ try {
         $cell = $sheet.Range($address)
         if ($cell.HasFormula) { throw ('Formula protegida em ' + $address) }
         if ((Normalize-Label ([string]$sheet.Cells.Item(([int]$w.row),2).Value2)) -ne (Normalize-Label $w.label)) { throw 'Rotulo alterado.' }
+        Send-Event @{type='progress';stage='cell-start';address=$address;message=('Escrevendo na planilha ' + $address)}
         $cell.Value2 = [double]([double]$w.cents / 100.0)
         Send-Event @{type='progress';stage='cell';kind=[string]$w.kind;address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
+        Start-Sleep -Milliseconds 90
     }
     $excel.CalculateFullRebuild()
     foreach ($r in $plan.rows) {
@@ -104,6 +113,7 @@ try {
     if ((To-Cents ($sheet.Range([string]$credit[0].address).Value2)) -ne [long]$credit[0].expected) {
         throw ('O credito em ' + $credit[0].address + ' nao confere com o PDF. O original foi preservado.')
     }
+    $checked = @()
     foreach ($t in $plan.totals) {
         $address = [string]$t.address
         $cell = $sheet.Range($address)
@@ -114,14 +124,19 @@ try {
         if ($null -eq $before -and $cell.HasFormula) {
             throw ('Foi criada uma formula no total em ' + $address + '. O original foi preservado.')
         }
+        $actualCents = To-Cents $cell.Value2
+        if ($actualCents -ne [long]$t.expected) {
+            throw ('O total em ' + $address + ' nao confere exatamente com o PDF. Planilha ' + $actualCents + ' centavos, PDF ' + [long]$t.expected + ' centavos.')
+        }
+        $checked += @{address=$address;id=[string]$t.id;cents=$actualCents;expected=[long]$t.expected}
     }
-    $checked = @(Assert-PlannedTotals $plan)
+    Send-Event @{type='progress';stage='totals-exact';message='Os quatro totais foram comparados com o PDF, centavo por centavo.'}
     Send-Event @{type='progress';stage='save';message='Salvando diretamente na planilha original pelo Excel.'}
     $saveStarted = $true
     $book.Save()
     if (!$book.Saved) { throw 'O Excel nao confirmou o salvamento.' }
     foreach ($t in $checked) {
-        Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Soma dos demonstrativos conferida com o PDF em ' + $t.address)}
+        Send-Event @{type='progress';stage='total';address=$t.address;id=$t.id;cents=$t.cents;expected=$t.expected;message=('Total conferido exatamente com o PDF em ' + $t.address)}
     }
     $book.Close($false)
     if ($cell) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($cell); $cell = $null }

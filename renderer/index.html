@@ -211,11 +211,11 @@
           <div id="arrec-compare" class="arrec-compare" hidden>
             <section id="arrec-verification" class="arrec-verification" aria-live="polite">
               <div class="arrec-verification-icon" id="arrec-verification-icon">✓</div>
-              <div class="arrec-verification-copy"><small>CONFERÊNCIA PRÉVIA</small><h3 id="arrec-verification-title">Analisando valores…</h3><p id="arrec-verification-detail"></p></div>
+              <div class="arrec-verification-copy"><small>CONFERÊNCIA PRÉVIA</small><span class="arrec-stage-chip" id="arrec-run-stage">ETAPA 1/3 · CONFERÊNCIA PRÉVIA</span><h3 id="arrec-verification-title">Analisando valores…</h3><p id="arrec-verification-detail"></p></div>
               <div class="arrec-verification-totals" id="arrec-verification-totals"></div>
             </section>
-            <section class="arrec-pane"><h3>PDF original</h3><iframe id="arrec-pdf-frame" title="Prévia do resumo diário" src="atlas-pdf://viewer/arrec.html"></iframe></section>
-            <section class="arrec-pane"><h3 id="arrec-sheet-title">Planilha</h3><div class="arrec-sheet-scroll"><table class="arrec-table"><thead><tr><th>Célula</th><th>Demonstrativo</th><th>Planilha</th><th>PDF</th><th>Estado</th></tr></thead><tbody id="arrec-rows"></tbody></table><div id="arrec-totals"></div></div></section>
+            <section class="arrec-pane"><h3><span class="arrec-pane-number">01</span><span class="arrec-pane-heading">PDF original<small>Marcas ✓ aparecem nos valores copiados</small></span><span class="arrec-pane-state" id="arrec-pdf-state">Aguardando execução</span></h3><iframe id="arrec-pdf-frame" title="Prévia do resumo diário" src="atlas-pdf://viewer/arrec.html"></iframe></section>
+            <section class="arrec-pane"><h3><span class="arrec-pane-number sheet">02</span><span class="arrec-pane-heading" id="arrec-sheet-heading"><span id="arrec-sheet-title">Planilha</span><small>Preenchimento e totais conferidos diretamente no Excel</small></span><span class="arrec-pane-state" id="arrec-sheet-state">Aguardando execução</span></h3><div class="arrec-sheet-scroll"><table class="arrec-table"><thead><tr><th>Célula</th><th>Demonstrativo</th><th>Planilha</th><th>PDF</th><th>Estado</th></tr></thead><tbody id="arrec-rows"></tbody></table><div id="arrec-totals"></div></div></section>
           </div>
         </section>
       </div>

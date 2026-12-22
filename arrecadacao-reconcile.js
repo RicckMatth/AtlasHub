@@ -116,13 +116,14 @@ function analyzeWorkbook(book,summary){
   const credit=totals.find(t=>t.id==='credito');
   if(credit.current===undefined)throw new Error('Célula de crédito não numérica em '+credit.address);
   const matching=rows.filter(r=>r.current===r.expected).length;
-  const allMatched=matching===rows.length&&credit.current===credit.expected;
+  const formulaTotalsNeedCheck=totals.some(t=>t.formula);
+  const allMatched=matching===rows.length&&credit.current===credit.expected&&!formulaTotalsNeedCheck;
   // Credit is copied from the PDF. Other total cells and GR remain untouched.
   const totalsClose=totals.every(t=>t.planned===t.expected);
   const conflict=rows.some(r=>r.conflict)||!totalsClose||
     totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==t.expected&&!t.formula);
   const status=conflict?'divergente':allMatched?'preenchido':
-    matching===rows.length&&credit.formula?'conferir':
+    matching===rows.length&&(credit.formula||formulaTotalsNeedCheck)?'conferir':
     rows.some(r=>r.current!==null&&r.current!==0)?'parcial':'pendente';
   const writes=rows.filter(r=>r.current!==r.expected&&!r.formula).map(({row,label,address,expected})=>({row,label,address,cents:expected}));
   if(credit.current!==credit.expected&&!credit.formula){

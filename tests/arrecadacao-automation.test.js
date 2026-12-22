@@ -65,11 +65,13 @@ test('valida somas previstas pelo PDF sem exigir conteúdo nas células de total
   assert.throws(()=>validatePlannedTotals(plan.totals.map((t,i)=>i? t:{...t,planned:t.planned+1})),/soma prevista/i);
   fields.forEach(([id],i)=>{const row=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32][i];ws['C'+row]={t:'n',v:values[id]/100};});
   const complete=analyzeWorkbook(book,summary);
-  assert.equal(complete.status,'parcial');
+  assert.equal(complete.status,'conferir');
   assert.equal(complete.writes.length,1);assert.equal(complete.writes[0].kind,'credito');
   ws.C7={t:'n',v:values.credito/100};
-  assert.equal(analyzeWorkbook(book,summary).status,'preenchido');
+  assert.equal(analyzeWorkbook(book,summary).status,'conferir'); // fórmulas são conferidas novamente no Excel
   assert.equal(ws.C34.f,'SUM(C21:C33)');assert.equal(ws.C36.f,'C17+C34');
+  ws.C17={t:'n',v:values.repasses/100};ws.C34.v=values.receitas/100;ws.C36.v=values.total/100;
+  assert.equal(analyzeWorkbook(book,summary).status,'conferir'); // valores em cache ainda precisam da validação ao vivo no Excel
 });
 test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
   const {book,lines,values}=fixture(),plan=analyzeWorkbook(book,parseSummary(lines.join('\n')));
