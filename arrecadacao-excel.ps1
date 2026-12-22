@@ -73,7 +73,6 @@ try {
     if ($sheet.ProtectContents) { throw 'A aba esta protegida.' }
     $book.Activate()
     $sheet.Activate()
-    $excel.Activate()
     Send-Event @{type='progress';stage='open';message='Excel aberto. Conferindo os demonstrativos e a coluna da data.'}
     foreach ($t in $plan.totals) {
         $cell = $sheet.Range([string]$t.address)

@@ -21,6 +21,13 @@ function fixture(){
   XLSX.utils.book_append_sheet(book,ws,'ARRECADAÇÃO');
   return {values,lines,book,ws};
 }
+test('mostra o Excel durante o preenchimento sem chamar Activate na aplicação COM',()=>{
+  const script=fs.readFileSync(path.join(__dirname,'..','arrecadacao-excel.ps1'),'utf8');
+  assert.match(script, /\$excel\.Visible\s*=\s*\$true/);
+  assert.match(script, /\$book\.Activate\(\)/);
+  assert.match(script, /\$sheet\.Activate\(\)/);
+  assert.doesNotMatch(script, /\$excel\.Activate\s*\(/);
+});
 async function writePdf(file,lines){
   const doc=await PDFDocument.create(),page=doc.addPage([800,900]),font=await doc.embedFont(StandardFonts.Helvetica);
   lines.forEach((line,i)=>page.drawText(line,{x:30,y:865-i*20,size:10,font}));
