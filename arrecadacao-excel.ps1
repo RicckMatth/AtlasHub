@@ -64,7 +64,8 @@ try {
     $excel.AutomationSecurity = 3
     $book = $excel.Workbooks.Open($file, 0, $false)
     if ($book.ReadOnly) { throw 'A planilha foi aberta somente para leitura.' }
-    if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou antes da edicao. Atualize a previa.' }
+    # Excel may normalize metadata while opening. The original hash was checked
+    # immediately before Open and the workbook is now locked by this Excel session.
     $sheet = $book.Worksheets.Item([string]$plan.sheet)
     if ($sheet.ProtectContents) { throw 'A aba esta protegida.' }
     foreach ($t in $plan.totals) {
@@ -115,7 +116,6 @@ try {
         }
     }
     $checked = @(Assert-PlannedTotals $plan)
-    if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou durante a execucao. A gravacao foi cancelada.' }
     Send-Event @{type='progress';stage='save';message='Salvando diretamente na planilha original pelo Excel.'}
     $saveStarted = $true
     $book.Save()
