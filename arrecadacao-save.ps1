@@ -28,8 +28,11 @@ function Save-AtlasLatestBackup {
         if ($candidate) { $latest = $candidate }
     }
     $temp = Join-Path $BackupDirectory ('.atlas-backup-' + [Guid]::NewGuid().ToString('N') + $ext)
+    $sourceStream = $null; $backupStream = $null
     try {
-        [IO.File]::Copy($Workbook, $temp, $false)
+        $sourceStream = [IO.File]::Open($Workbook, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $backupStream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $sourceStream.CopyTo($backupStream); $backupStream.Flush($true)
         if (!(Test-AtlasFileHash $temp $ExpectedHash) -or !(Test-AtlasFileHash $Workbook $ExpectedHash)) {
             throw 'A copia de seguranca nao corresponde a planilha. Nenhuma gravacao foi iniciada.'
         }
@@ -47,6 +50,8 @@ function Save-AtlasLatestBackup {
         if (!(Test-AtlasFileHash $latest $ExpectedHash)) { throw 'Nao foi possivel confirmar o backup.' }
         return $latest
     } finally {
+        if ($backupStream) { $backupStream.Dispose() }
+        if ($sourceStream) { $sourceStream.Dispose() }
         if ([IO.File]::Exists($temp)) { try { [IO.File]::Delete($temp) } catch {} }
     }
 }

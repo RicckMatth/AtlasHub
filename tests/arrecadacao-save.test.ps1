@@ -29,6 +29,13 @@ try {
     Assert-True $failed 'Hash desatualizado nao foi recusado.'
     Assert-True ([IO.File]::ReadAllText($second) -eq 'segunda versao') 'Backup valido alterado apos falha.'
 
+    $c = New-Case 'shared-open-file'
+    $sharedHandle = [IO.File]::Open($c.target, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+    try {
+        $sharedBackup = Save-AtlasLatestBackup -Workbook $c.target -BackupDirectory $c.backup -ExpectedHash $c.hash
+        Assert-True ([IO.File]::ReadAllText($sharedBackup) -eq 'original') 'Backup falhou com arquivo aberto e leitura compartilhada.'
+    } finally { $sharedHandle.Dispose() }
+
     $c = New-Case 'legacy'
     [IO.Directory]::CreateDirectory($c.backup) | Out-Null
     $legacy = Join-Path $c.backup 'original-20261222-120000-12345678.xls'

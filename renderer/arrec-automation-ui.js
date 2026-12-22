@@ -200,8 +200,8 @@
       armed=true;
       const checkingOnly=plan.status==='conferir'&&!plan.writes.length;
       $('arrec-run').textContent=checkingOnly?'Confirmar conferência':'Confirmar gravação';
-      say(checkingOnly?'Confirme para abrir o Excel, recalcular e conferir os totais. Feche a planilha no Excel antes de continuar.':
-        'Confirme para abrir o Excel e preencher ao vivo. Os totais serão comparados centavo por centavo antes de salvar. Feche a planilha no Excel antes de continuar.');
+      say(checkingOnly?'Confirme para usar a planilha selecionada, recalcular e conferir os totais no Excel.':
+        'Confirme para preencher ao vivo a planilha selecionada, mesmo se ela já estiver aberta. Salve alterações pendentes antes de continuar.');
       return;
     }
     busy(true);$('arrec-run').disabled=true;armed=false;

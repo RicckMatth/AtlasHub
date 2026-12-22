@@ -28,7 +28,11 @@ test('mostra o Excel durante o preenchimento sem chamar Activate na aplicação 
   assert.match(script, /\$sheet\.Activate\(\)/);
   assert.doesNotMatch(script, /\$excel\.Activate\s*\(/);
   assert.match(script, /\$keepOpen\s*=\s*\$true/);
-  assert.match(script, /if\s*\(!\$keepOpen\)/);
+  assert.match(script, /if\s*\(!\$keepOpen\s*-and\s*!\$attachedWorkbook\)/);
+  assert.match(script, /Find-OpenWorkbook\s+\$file/);
+  assert.match(script, /Get-WorkbookPathVariants/);
+  assert.match(script, /EnumNetworkDrives/);
+  assert.match(script, /\$attachedWorkbook\s*=\s*\$true/);
 });
 async function writePdf(file,lines){
   const doc=await PDFDocument.create(),page=doc.addPage([800,900]),font=await doc.embedFont(StandardFonts.Helvetica);

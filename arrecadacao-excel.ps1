@@ -21,6 +21,52 @@ function Assert-WorkbookAvailable($file) {
         $probe.Dispose()
     } catch { throw ('Nao foi possivel acessar a planilha para gravacao. Feche o Excel e verifique as permissoes da pasta e do arquivo. ' + $_.Exception.Message) }
 }
+function Get-WorkbookPathVariants($path) {
+    $fullPath = [IO.Path]::GetFullPath([string]$path).TrimEnd('\')
+    $variants = @($fullPath)
+    # Excel can report a mapped drive path or its UNC equivalent. Expand both
+    # forms so the selected workbook is still found when the same share is
+    # mounted under a different drive letter on this computer.
+    try {
+        $network = New-Object -ComObject WScript.Network
+        $drives = $network.EnumNetworkDrives()
+        for ($index = 0; $index -lt $drives.Count; $index += 2) {
+            $driveRoot = ([string]$drives.Item($index)).TrimEnd('\')
+            $remoteRoot = ([string]$drives.Item($index + 1)).TrimEnd('\')
+            if (!$driveRoot -or !$remoteRoot) { continue }
+            if ($fullPath.StartsWith($driveRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $fullPath.Substring($driveRoot.Length).TrimStart('\')
+                $variants += ($remoteRoot + '\' + $relative).TrimEnd('\')
+            }
+            if ($fullPath.StartsWith($remoteRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $relative = $fullPath.Substring($remoteRoot.Length).TrimStart('\')
+                $variants += ($driveRoot + '\' + $relative).TrimEnd('\')
+            }
+        }
+    } catch {}
+    return @($variants | Select-Object -Unique)
+}
+function Find-OpenWorkbook($file) {
+    try { $application = [Runtime.InteropServices.Marshal]::GetActiveObject('Excel.Application') }
+    catch { return $null }
+    $targetPaths = @(Get-WorkbookPathVariants $file)
+    try {
+        for ($index = 1; $index -le $application.Workbooks.Count; $index++) {
+            $candidate = $application.Workbooks.Item($index)
+            try {
+                $candidatePaths = @(Get-WorkbookPathVariants ([string]$candidate.FullName))
+                foreach ($candidatePath in $candidatePaths) {
+                    foreach ($targetPath in $targetPaths) {
+                        if ([string]::Equals($candidatePath, $targetPath, [StringComparison]::OrdinalIgnoreCase)) {
+                            return @{Application=$application;Workbook=$candidate}
+                        }
+                    }
+                }
+            } catch {}
+        }
+    } catch {}
+    return @{Application=$application;Workbook=$null}
+}
 function Assert-PlannedTotals($plan) {
     if (@($plan.totals).Count -ne 4) { throw 'A conferencia dos quatro totais esta incompleta. O original foi preservado.' }
     $checked = @()
@@ -38,7 +84,8 @@ function Assert-PlannedTotals($plan) {
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
-$backup = $null; $lock = $null; $ownsLock = $false; $saveStarted = $false; $keepOpen = $false; $totalFormulas = @{}
+$backup = $null; $lock = $null; $ownsLock = $false; $attachedWorkbook = $false; $saveStarted = $false; $keepOpen = $false
+$totalFormulas = @{}; $originalValues = @{}; $excelSettings = $null
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $checked = @(Assert-PlannedTotals $plan)
@@ -50,14 +97,29 @@ try {
         $ownsLock = $true
     } catch { throw 'A planilha esta em uso por outra execucao ou existe uma trava de execucao anterior.' }
     if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha foi alterada. Atualize a previa.' }
+    $open = Find-OpenWorkbook $file
+    if ($open -and $open.Workbook) {
+        $excel = $open.Application
+        $book = $open.Workbook
+        $attachedWorkbook = $true
+        if (!$book.Saved) { throw 'A planilha selecionada esta aberta com alteracoes nao salvas. Salve e atualize a previa antes de continuar.' }
+    }
     # Back up the file before opening it for direct Excel editing.
-    Assert-WorkbookAvailable $file
+    if (!$attachedWorkbook) { Assert-WorkbookAvailable $file }
     $backupDir = Join-Path $dir 'Atlas_Backups'
     $backup = Save-AtlasLatestBackup -Workbook $file -BackupDirectory $backupDir -ExpectedHash $plan.hash
     Send-Event @{type='progress';stage='backup';message=('Backup atualizado em ' + $backup)}
     if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha mudou apos o backup. Atualize a previa.' }
-    Assert-WorkbookAvailable $file
-    $excel = New-Object -ComObject Excel.Application
+    if (!$attachedWorkbook) {
+        Assert-WorkbookAvailable $file
+        $excel = New-Object -ComObject Excel.Application
+    }
+    $excelSettings = @{
+        DisplayAlerts=$excel.DisplayAlerts
+        EnableEvents=$excel.EnableEvents
+        ScreenUpdating=$excel.ScreenUpdating
+        AutomationSecurity=$excel.AutomationSecurity
+    }
     $excel.Visible = $true
     $excel.WindowState = -4137
     $excel.DisplayAlerts = $false
@@ -65,7 +127,7 @@ try {
     $excel.ScreenUpdating = $true
     $excel.AutomationSecurity = 3
     Send-Event @{type='progress';stage='open';message='Abrindo a planilha original no Excel para preenchimento ao vivo.'}
-    $book = $excel.Workbooks.Open($file, 0, $false)
+    if (!$attachedWorkbook) { $book = $excel.Workbooks.Open($file, 0, $false) }
     if ($book.ReadOnly) { throw 'A planilha foi aberta somente para leitura.' }
     # Excel may normalize metadata while opening. The original hash was checked
     # immediately before Open and the workbook is now locked by this Excel session.
@@ -100,6 +162,7 @@ try {
         $cell = $sheet.Range($address)
         if ($cell.HasFormula) { throw ('Formula protegida em ' + $address) }
         if ((Normalize-Label ([string]$sheet.Cells.Item(([int]$w.row),2).Value2)) -ne (Normalize-Label $w.label)) { throw 'Rotulo alterado.' }
+        if (!$originalValues.ContainsKey($address)) { $originalValues[$address] = $cell.Value2 }
         Send-Event @{type='progress';stage='cell-start';address=$address;message=('Escrevendo na planilha ' + $address)}
         $cell.Value2 = [double]([double]$w.cents / 100.0)
         Send-Event @{type='progress';stage='cell';kind=[string]$w.kind;address=$address;cents=[long]$w.cents;message=('Preenchendo ' + $address)}
@@ -141,13 +204,26 @@ try {
     Send-Event @{type='result';ok=$true;backup=$backup}
 } catch {
     $message = $_.Exception.Message
+    if ($attachedWorkbook -and !$saveStarted -and $book -and $sheet -and $originalValues.Count -gt 0) {
+        try {
+            foreach ($address in $originalValues.Keys) { $sheet.Range([string]$address).Value2 = $originalValues[$address] }
+            $excel.CalculateFullRebuild()
+            $message += ' As células alteradas durante esta tentativa foram restauradas na planilha aberta.'
+        } catch { $message += ' Confira a planilha aberta antes de continuar. A restauração em memória não foi confirmada.' }
+    }
     if ($saveStarted) {
         $message += ' O salvamento foi iniciado. Confira a planilha antes de repetir. Backup anterior: ' + $backup + '.'
     }
     Send-Event @{type='result';ok=$false;error=$message}
     exit 1
 } finally {
-    if (!$keepOpen) {
+    if ($excel -and $excelSettings) {
+        try { $excel.DisplayAlerts = $excelSettings.DisplayAlerts } catch {}
+        try { $excel.EnableEvents = $excelSettings.EnableEvents } catch {}
+        try { $excel.ScreenUpdating = $excelSettings.ScreenUpdating } catch {}
+        try { $excel.AutomationSecurity = $excelSettings.AutomationSecurity } catch {}
+    }
+    if (!$keepOpen -and !$attachedWorkbook) {
         if ($book) { try { $book.Close($false) } catch {} }
         if ($excel) { try { $excel.Quit() } catch {} }
         if ($sheet) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) }
