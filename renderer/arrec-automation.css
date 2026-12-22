@@ -145,3 +145,56 @@
 @media(max-width:850px){.arrec-review-body{grid-template-columns:1fr;grid-template-rows:minmax(260px,1fr) minmax(260px,1fr);overflow:auto}.arrec-review-body.comparison-off{grid-template-rows:1fr}}
 .arrec-review-body [hidden],.arrec-review-dialog [hidden]{display:none!important}
 .arrec-table tr.review-different{background:#fff0e8;color:#943e24}
+
+/* Daily collection workspace */
+#arrec-dialog{color:#203c39;background:#f1f5f4}
+#arrec-dialog .arrec-head{padding:14px 22px;border-bottom:1px solid #d5e4df;background:#fbfdfc}
+.arrec-head-brand{display:flex;align-items:center;gap:12px}
+.arrec-brand-icon{display:grid;place-items:center;width:43px;height:43px;flex:none;border-radius:13px;background:#176d62;color:#fff;box-shadow:0 4px 12px #176d6230}
+.arrec-brand-icon svg{width:25px;height:25px}
+#arrec-dialog .arrec-head small{font-size:9px;letter-spacing:.14em;color:#30786b}
+#arrec-dialog .arrec-head h2{font-size:23px;line-height:1.15;margin:2px 0;color:#173e37}
+#arrec-dialog .arrec-head p{font-size:12px;color:#657b73}
+#arrec-dialog .arrec-controls{gap:10px;padding:10px 22px;background:#fff}
+#arrec-dialog .arrec-controls label{font-size:11px;color:#486157}
+#arrec-dialog .arrec-controls select{padding:8px 10px;border-color:#cbded6;color:#213d34;background:#fbfdfb}
+#arrec-dialog .button-primary{background:#176d62;border-color:#176d62;color:#fff}
+#arrec-dialog .button-primary:hover{background:#10584f}
+#arrec-dialog button:disabled{cursor:not-allowed;opacity:.55;transform:none}
+#arrec-dialog .arrec-live-status{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:32px;padding:6px 22px;background:#eaf3ef;border-bottom:1px solid #d4e3da;font-size:11px;color:#426254}
+.arrec-live-label{font-weight:700;margin-right:3px}
+.arrec-live-chip{padding:3px 7px;border-radius:999px;background:#fff;border:1px solid #cbdcd1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.arrec-live-chip.match{color:#16633c;background:#f2fbf4;border-color:#aed4b7}
+.arrec-live-chip.different{color:#9b3826;background:#fff0e9;border-color:#e7b9ab}
+.arrec-live-chip.missing{color:#80580b;background:#fff7dc;border-color:#e5cd88}
+#arrec-dialog .arrec-folders{padding:5px 22px;font-size:10px;color:#66786e;background:#f8fbf9}
+#arrec-dialog .arrec-work{grid-template-columns:clamp(220px,19vw,290px) minmax(0,1fr)}
+#arrec-dialog .arrec-files{background:#192631;color:#edf5f2;border:0;padding:14px 12px 0}
+.arrec-files-kicker{display:block;color:#a0b6bc;font-size:9px;letter-spacing:.15em;font-weight:750}
+#arrec-dialog .arrec-files h3{margin:3px 0 0;font-size:17px;color:#f1f7f5}
+#arrec-dialog .arrec-files p{margin:6px 0 10px;color:#b8c9ce;font-size:11px}
+#arrec-dialog #arrec-card-frame{border-radius:0;background:#192631;min-height:0}
+#arrec-dialog .arrec-preview{padding:12px;gap:10px;overflow:hidden}
+#arrec-dialog .arrec-compare{gap:10px}
+#arrec-dialog .arrec-verification{border-radius:12px;box-shadow:0 2px 9px #1c392609}
+#arrec-dialog .arrec-verification-copy h3{font-size:17px;color:#23443a}
+#arrec-dialog .arrec-verification-copy p{font-size:12px;color:#526b5e}
+#arrec-dialog .arrec-check-card{padding:9px 10px}
+#arrec-dialog .arrec-check-card small{font-size:10px}
+#arrec-dialog .arrec-check-card strong{font-size:13px}
+#arrec-dialog .arrec-check-card span{font-size:10px}
+#arrec-dialog .arrec-pane{border-color:#cfddd5;border-radius:12px}
+#arrec-dialog .arrec-pane h3{min-height:50px;background:#f7fbf8}
+#arrec-dialog .arrec-table td{padding:8px 7px;font-size:12px}
+#arrec-dialog .arrec-table tbody tr:nth-child(even):not(.written):not(.writing){background:#f7faf8}
+#arrec-dialog .arrec-table tr.written{background:#e0f3e6;color:#205b38}
+#arrec-dialog .arrec-foot{gap:9px;padding:10px 18px}
+#arrec-dialog .arrec-progress{color:#486157}
+#arrec-dialog .arrec-progress progress{display:block;margin-top:5px;height:6px}
+@media(max-width:850px){
+  #arrec-dialog .arrec-work{grid-template-columns:180px minmax(0,1fr)}
+  #arrec-dialog .arrec-controls{padding:8px 10px}
+  #arrec-dialog .arrec-preview{padding:8px}
+  #arrec-dialog .arrec-head{padding:8px 10px}
+  #arrec-dialog .arrec-foot{flex-wrap:wrap;padding:8px}
+}

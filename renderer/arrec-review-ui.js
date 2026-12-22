@@ -15,7 +15,8 @@
   const cardsFrame=$('arrec-production-pdfs');
   function sendCards(){
     cardsFrame.contentWindow?.postMessage({type:'arrec-cards-list',files:productionData?.files||[],
-      revision:productionData?.revision||0,available:!!productionData?.available},'*');
+      revision:productionData?.revision||0,available:!!productionData?.available,
+      details:Object.fromEntries((productionData?.pdfs||[]).map(p=>[p.name,{date:p.date?p.date.split('-').reverse().join('/'):'',state:p.cardState||'no-book',description:p.error||''}]))},'*');
   }
   cardsFrame.addEventListener('load',()=>cardsFrame.contentWindow?.postMessage({type:'arrec-cards-ping'},'*'));
   window.addEventListener('message',async event=>{
@@ -27,7 +28,9 @@
     const current=productionData;
     if(!current||revision!==current.revision||!current.files.includes(name)){reply({error:'A lista mudou. Atualize os PDFs.'});return;}
     try{
-      if(type==='arrec-cards-open'){open({month:current.month,pdf:name});reply({});return;}
+      if(type==='arrec-cards-open'){
+        open({month:current.month,pdf:name});reply({});return;
+      }
       const data=await api.viewPdf('production',current.month,name);
       reply({bytes:data});
     }catch(e){reply({error:e.message||'Não foi possível carregar a prévia.'});}
@@ -143,6 +146,7 @@
   }
   function open({environment='production',month:chosenMonth=+productionMonth.value,book:chosenBook='',pdf:chosenPdf=''}={}){
     mode.value=environment;month.value=String(chosenMonth);
+    if(environment==='production'&&chosenPdf)void window.atlas.recordActivityView('arrec-pdf',chosenPdf,chosenMonth).catch(()=>{});
     if(!dialog.open)dialog.showModal();
     comparisonMode();void load(chosenBook,chosenPdf);
     clearInterval(interval);
@@ -155,7 +159,9 @@
   window.arrecReview={open};
   $('arrec-review-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{++catalogId;++selectionId;clearInterval(interval);bytes=null;post('arrec-pdf-clear');});
-  mode.onchange=()=>load();month.onchange=()=>load();book.onchange=selection;pdf.onchange=selection;
+  mode.onchange=()=>load();month.onchange=()=>load();
+  book.onchange=()=>{if(mode.value==='production'&&book.value)void window.atlas.recordActivityView('arrec-book',book.value).catch(()=>{});void selection();};
+  pdf.onchange=()=>{if(mode.value==='production'&&pdf.value)void window.atlas.recordActivityView('arrec-pdf',pdf.value,+month.value).catch(()=>{});void selection();};
   enabled.onchange=()=>{try{localStorage.setItem('arrec-compare',enabled.checked?'on':'off');}catch{}comparisonMode();void selection();};
   $('arrec-review-refresh').onclick=()=>load(book.value,pdf.value);
   $('arrec-review-open-excel').onclick=async()=>{
@@ -179,13 +185,27 @@
     const id=++productionId,folder=$('arrec-production-folder'),selectedMonth=+productionMonth.value;
     productionData=null;sendCards();folder.textContent='Consultando PDFs de produção…';
     try{
-      const data=await api.catalog('production',selectedMonth);if(id!==productionId)return;
+      const data=await api.list('production',selectedMonth);if(id!==productionId)return;
       productionLoaded=data.pdfsAvailable;
       folder.textContent=data.folders.pdfs+(data.pdfsAvailable?' · '+data.pdfs.length+' PDF(s)':' · Pasta indisponível');
-      productionData={files:data.pdfs,available:data.pdfsAvailable,month:selectedMonth,revision:id};sendCards();
+      productionData={files:data.pdfs.map(p=>p.name),pdfs:data.pdfs,available:data.pdfsAvailable,month:selectedMonth,revision:id};sendCards();
     }catch(e){if(id===productionId)folder.textContent=e.message;}
   }
   productionMonth.onchange=()=>{productionLoaded=false;void production();};
   $('arrec-production-refresh').onclick=()=>void production();
   document.querySelector('[data-page="arrecadacao"]')?.addEventListener('click',()=>{if(!productionLoaded)void production();});
+  let lastPdfFingerprint=null,lastBookFingerprint=null,refreshTimer;
+  window.atlas.onActivityChanged(data=>{
+    if(!data.available)return;
+    const pdfChanged=lastPdfFingerprint!==null&&lastPdfFingerprint!==data.arrecFingerprint;
+    const bookChanged=lastBookFingerprint!==null&&lastBookFingerprint!==data.arrecBooksFingerprint;
+    lastPdfFingerprint=data.arrecFingerprint;lastBookFingerprint=data.arrecBooksFingerprint;
+    if(bookChanged)window.dispatchEvent(new Event('atlas-arrec-books-changed'));
+    if(pdfChanged||bookChanged){
+      productionLoaded=false;
+      if($('page-arrecadacao').classList.contains('active')){
+        clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>void production(),500);
+      }
+    }
+  });
 })();

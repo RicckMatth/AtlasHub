@@ -5,12 +5,51 @@
 html,body{min-height:0;background:#f6f9f6}body{padding:12px}
 .tools{width:100%}.tools input{flex:1}.thumbnail{height:185px}
 #files.cards{grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:12px}
-#status{margin:8px 0}.file-info small{color:#286444}.file:focus-visible{outline:2px solid #28754d;outline-offset:2px}
-body.compact{padding:7px}body.compact header,body.compact #status{display:none}
-body.compact #files.cards{grid-template-columns:1fr;gap:9px}
-body.compact .thumbnail{height:135px}body.compact .file-info{padding:8px}
+#status{margin:8px 0}.file-info small{color:#286444}.file:focus-visible{outline:2px solid #45b995;outline-offset:2px}
+.thumb-wrap{position:relative;width:100%;overflow:hidden}.file{position:relative}
 .file[aria-pressed=true]{border:2px solid #28754d;box-shadow:0 0 0 2px #28754d20}
+.card-badge{position:absolute;top:9px;right:9px;display:flex;align-items:center;gap:5px;padding:5px 8px;border-radius:999px;font-size:10px;font-weight:750;line-height:1.2;box-shadow:0 2px 8px #12251b25;z-index:1;white-space:nowrap}
+.badge-icon{display:grid;place-items:center;width:17px;height:17px;border-radius:50%;font-size:12px;font-weight:900;line-height:1}
+.card-badge.filled{background:#e1f8e9;color:#125c35;border:1px solid #92d9aa}.filled .badge-icon{background:#16834a;color:white}
+.card-badge.pending{background:#fff3ca;color:#765100;border:1px solid #e7bd50}.pending .badge-icon{background:#e4a916;color:#503700;animation:pending-pulse 1.7s ease-out infinite}
+.card-badge.different,.card-badge.review{background:#fff0ec;color:#92371f;border:1px solid #e8aa98}.different .badge-icon,.review .badge-icon{background:#b34429;color:white}
+.card-badge.no-book{background:#eaf0f4;color:#40576b;border:1px solid #b9c9d4}.no-book .badge-icon{background:#60778a;color:white}
+@keyframes pending-pulse{0%,100%{box-shadow:0 0 0 0 #e5a91680;transform:scale(1)}50%{box-shadow:0 0 0 5px #e5a91600;transform:scale(1.08)}}
+body:not(.compact):not(.production) #filters{display:none}
+#filters{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}
+#filters button{font-size:11px;padding:5px 8px;border-radius:999px}
+#filters button[aria-pressed=true]{background:#dcefe5;color:#165b39;border-color:#8cc4a5}
+body.compact{padding:9px;background:#192631;color:#e7f0f0}
+body.compact header{display:block}body.compact .switch{display:none}
+body.compact .tools input{width:100%;min-width:0;background:#273843;border:1px solid #43545e;color:#eef7f5;border-radius:9px;padding:8px 10px;font-size:12px}
+body.compact .tools input::placeholder{color:#aab9c0}
+body.compact #status{font-size:10px;color:#abbcc4;margin:7px 2px}
+body.compact #filters{margin:7px 0 12px;gap:4px}
+body.compact #filters button{background:#263743;color:#c2d0d5;border:1px solid #40515b;padding:5px 7px;font-size:10px}
+body.compact #filters button[aria-pressed=true]{background:#bde9db;color:#194a3a;border-color:#bde9db}
+body.compact #files.cards{grid-template-columns:1fr;gap:12px}
+body.compact .file{border:1px solid #52616a;border-radius:12px;background:#fff;color:#213a31;box-shadow:0 3px 8px #07121b38;transition:box-shadow .16s,border-color .16s,transform .16s}
+body.compact .file:hover{border-color:#65c7a5;transform:translateY(-1px)}
+body.compact .file[aria-pressed=true]{border:2px solid #6fd4b0;box-shadow:0 0 0 2px #6fd4b045}
+body.compact .thumbnail{height:137px;background:linear-gradient(145deg,#dce5e2,#bfcfca)}
+body.compact .thumbnail canvas{max-height:92%;max-width:94%;box-shadow:0 2px 8px #20372e48}
+body.compact .file-info{padding:10px 11px;gap:3px}
+body.compact .file-info b{font-size:13px;line-height:1.3}
+body.compact .file-info small{font-size:11px;color:#52675c}
+body.compact .empty{color:#c3d1d4;border-color:#52616a;padding:16px}
+body.production{padding:12px;background:#f3f8f6}
+body.production .tools input{background:white;border-color:#c9ddd5;min-width:120px}
+body.production #files.cards{grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px}
+body.production .thumbnail{height:130px;background:linear-gradient(140deg,#e3eee8,#e5ecec)}
+body.production .file-info{padding:9px 10px;gap:3px}
+body.production .file-info b{font-size:12px}
+body.production .file{border-radius:10px}
+body.production .card-badge{top:6px;right:6px}
+body.production .file:hover{border-color:#16836e}
+body.production .card-action{display:block;margin:7px 10px 0;padding:5px 7px;background:#197d6b;color:white;border-radius:6px;text-align:center;font-size:10px;font-weight:700}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
-<header><div class="tools"><input id="search" type="search" placeholder="Buscar PDF pelo nome" aria-label="Buscar PDF"><div class="switch"><button id="cards" aria-pressed="true">▦ Cartões</button><button id="list" aria-pressed="false">☷ Lista</button></div></div></header>
+<header><div class="tools"><input id="search" type="search" placeholder="Buscar PDF" aria-label="Buscar PDF"><div class="switch"><button id="cards" aria-pressed="true">▦ Cartões</button><button id="list" aria-pressed="false">☷ Lista</button></div></div></header>
+<div id="filters" aria-label="Filtrar por estado"><button data-filter="all" aria-pressed="true">Todos</button><button data-filter="pending" aria-pressed="false">Pendentes</button><button data-filter="filled" aria-pressed="false">Preenchidos</button><button data-filter="attention" aria-pressed="false">Atenção</button></div>
 <p id="status" role="status">Consultando PDFs…</p><main id="files" class="cards"></main>
 <script type="module" src="arrec-cards.js"></script></body></html>

@@ -40,6 +40,38 @@ const arrecadacaoLibrary=require('./arrecadacao-library');
 const arrecAutomation=require('./arrecadacao-service').createArrecadacaoService({getFinancialRoot,config});
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile,getPdfFolder});
 const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow,rememberUnified:rememberUnifiedPdf,getDailyRoot});
+const {createWorkActivity}=require('./work-activity');
+let workActivity=null,activityTimer=null,arrecSummaryRunning=null,arrecFingerprint='';
+function publishActivity(){
+  if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('work-activity-changed',workActivity?.snapshot());
+}
+function recordActivity(file,area){
+  try{workActivity?.recordOpen(file,{area});publishActivity();}catch{/* Opening a file must not depend on activity storage. */}
+}
+async function refreshArrecSummary(month=new Date().getMonth()+1){
+  if(!workActivity)return;
+  if(arrecSummaryRunning)return arrecSummaryRunning;
+  arrecSummaryRunning=(async()=>{
+    const result=await arrecAutomation.list('production',month);
+    if(result.booksAvailable&&result.pdfsAvailable&&result.selectedBook&&!result.bookError){
+      workActivity.setReconciliation(month,result.pdfs);publishActivity();
+    }else{workActivity.clearReconciliation(month);publishActivity();}
+    return result;
+  })();
+  try{return await arrecSummaryRunning;}finally{arrecSummaryRunning=null;}
+}
+async function scanWorkActivity(){
+  if(!workActivity)return;
+  const result=await workActivity.scan();publishActivity();
+  if(result.available){
+    const fingerprint=workActivity.fingerprint('Arrecadação')+':'+new Date().getMonth();
+    if(fingerprint!==arrecFingerprint){
+      arrecFingerprint=fingerprint;
+      try{await refreshArrecSummary();}catch{arrecFingerprint='';}
+    }
+  }
+  return workActivity.snapshot();
+}
 const CONFIG = () => path.join(app.getPath('userData'),'config.json');
 let XLSX=null;function xlsx(){if(!XLSX){try{XLSX=require('xlsx')}catch{XLSX=false}}return XLSX||null}
 const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','.pdf','.txt']);
@@ -152,16 +184,22 @@ ipcMain.handle('choose-financial-root',async event=>{
   const c=config();c.financialRoot=folder;saveConfig(c);detectedFinancialRoot='';financialPaths.invalidate();
   return true;
 });
-ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>arrecAutomation.list(mode,month,book));
+ipcMain.handle('arrec-automation-list',async(_,mode,month,book)=>{
+  const result=await arrecAutomation.list(mode,month,book);
+  if(mode==='production'&&result.booksAvailable&&result.pdfsAvailable&&result.selectedBook&&!result.bookError){
+    workActivity?.setReconciliation(month,result.pdfs);publishActivity();
+  }
+  return result;
+});
 ipcMain.handle('arrec-review-catalog',async(_,mode,month)=>arrecAutomation.catalog(mode,month));
 ipcMain.handle('arrec-review-compare',async(_,mode,month,book,pdf)=>arrecAutomation.compare(mode,month,book,pdf));
 ipcMain.handle('arrec-review-open-books',async(_,mode,month)=>arrecAutomation.openBooks(mode,month));
 ipcMain.handle('arrec-review-open',async(_,mode,month,book)=>{
   const file=await arrecAutomation.openBook(mode,month,book);
-  if(await arrecAutomation.isBookOpen(mode,month,book))return true;
+  if(await arrecAutomation.isBookOpen(mode,month,book)){recordActivity(file,'Arrecadação');return true;}
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha: '+error);
-  return true;
+  recordActivity(file,'Arrecadação');return true;
 });
 ipcMain.handle('arrec-automation-prepare',async(_,mode,month,book,pdf)=>arrecAutomation.prepare(mode,month,book,pdf));
 ipcMain.handle('arrec-automation-view-pdf',async(_,mode,month,name)=>arrecAutomation.viewPdf(mode,month,name));
@@ -192,7 +230,7 @@ ipcMain.handle('arrecadacao-open',async(_,name)=>{
   const file=await arrecadacaoLibrary.resolveArrecadacao(name,path.join(await requireFinancialRoot(),ARREC_SUB));
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
-  return true;
+  recordActivity(file,'Arrecadação');return true;
 });
 ipcMain.handle('finance-list',async(_,refresh)=>{
   const root=await getFinancialRoot(refresh===true);
@@ -204,10 +242,41 @@ ipcMain.handle('finance-open',async(_,name)=>{
   const file=await financeLibrary.resolveFinanceiro(name,await requireFinancialRoot());
   const error=await shell.openPath(file);
   if(error)throw new Error('Não foi possível abrir a planilha no Excel: '+error);
-  return true;
+  recordActivity(file,'Financeiro');return true;
 });
-ipcMain.handle('open-file',async(_,file)=>{if(!isAuthorizedFile(file))throw new Error('O arquivo não está em uma pasta autorizada.');const absolute=path.resolve(String(file));const error=await shell.openPath(absolute);if(error)throw new Error(`Não foi possível abrir o arquivo: ${error}`);return true});
+ipcMain.handle('open-file',async(_,file)=>{if(!isAuthorizedFile(file))throw new Error('O arquivo não está em uma pasta autorizada.');const absolute=path.resolve(String(file));const error=await shell.openPath(absolute);if(error)throw new Error(`Não foi possível abrir o arquivo: ${error}`);recordActivity(absolute,'Explorador');return true});
 ipcMain.handle('run-automation',(_,payload)=>{const c=config();const base=c.folders[0]||app.getPath('desktop');const out=path.join(base,'Atlas_Hub_Resultados');fs.mkdirSync(out,{recursive:true});const file=path.join(out,'detalhamento_'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt');fs.writeFileSync(file,'ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n'+payload.files.map(x=>x.path).join('\n')+'\n\nEtapa concluída em '+new Date().toLocaleString('pt-BR'),'utf8');return file});
+ipcMain.handle('work-activity-get',()=>workActivity?.snapshot()||null);
+ipcMain.handle('work-activity-refresh',()=>scanWorkActivity());
+ipcMain.handle('work-activity-read',(_,id)=>{const result=workActivity.acknowledge(id);publishActivity();return result;});
+ipcMain.handle('work-activity-open',async(_,target)=>{
+  const file=workActivity.resolveIndexed(target);
+  const stat=await fs.promises.stat(file);if(!stat.isFile())throw new Error('Arquivo indisponível.');
+  const error=await shell.openPath(file);if(error)throw new Error('Não foi possível abrir o arquivo: '+error);
+  recordActivity(file,'Atlas');return true;
+});
+ipcMain.handle('work-activity-view',async(_,area,name,month)=>{
+  const root=await requireFinancialRoot();let file;
+  if(area==='arrec-book')file=await arrecadacaoLibrary.resolveArrecadacao(name,path.join(root,ARREC_SUB));
+  else if(area==='finance-book')file=await financeLibrary.resolveFinanceiro(name,root);
+  else if(area==='arrec-pdf'){
+    const catalog=await arrecAutomation.catalog('production',Number(month));
+    if(!catalog.pdfs.includes(name))throw new Error('PDF inválido.');
+    file=path.join(catalog.folders.pdfs,name);
+  }else throw new Error('Área inválida.');
+  recordActivity(file,area==='finance-book'?'Financeiro':'Arrecadação');return true;
+});
+ipcMain.handle('work-task-save',(_,task)=>{
+  const c=config();c.tasks=c.tasks||[];
+  const existing=c.tasks.find(t=>t.id===String(task?.id||''));
+  const title=String(task?.title||existing?.title||'').trim().slice(0,160);
+  if(!title)throw new Error('Informe o título da tarefa.');
+  const due=String(task?.due??existing?.due??'');
+  if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))throw new Error('Data inválida.');
+  const next={id:existing?.id||randomUUID(),title,due,done:typeof task?.done==='boolean'?task.done:!!existing?.done,
+    priority:['normal','alta','urgente'].includes(task?.priority)?task.priority:existing?.priority||'normal',updatedAt:new Date().toISOString()};
+  c.tasks=c.tasks.filter(t=>t.id!==next.id);c.tasks.push(next);saveConfig(c);return c.tasks;
+});
 ipcMain.handle('user-profile',()=>userProfile());
 ipcMain.handle('list-directory',(_,folder)=>listDirectory(folder));
 ipcMain.handle('create-folder',(_,payload)=>createFolder(payload?.parent,payload?.name));
@@ -272,7 +341,10 @@ ipcMain.handle('finalize-daily-bank-batch',async(_,sessionId)=>{const result=awa
 ipcMain.handle('open-generated-pdf',async(_,target)=>{const file=path.resolve(String(target||''));if(path.extname(file).toLowerCase()!=='.pdf'||!fs.existsSync(file)||!fs.statSync(file).isFile())throw new Error('O PDF gerado não está disponível para abertura.');const error=await shell.openPath(file);if(error)throw new Error(`Não foi possível abrir o PDF: ${error}`);return true});
 ipcMain.handle('cancel-daily-bank-batch',(_,sessionId)=>bankAutomation.cancelDailyBatch(sessionId));
 ipcMain.handle('run-visual-automation',(_,flow)=>{const result=runVisualAutomation(flow);const c=config();const record={id:`run-${Date.now()}`,name:String(flow?.name||'Automação'),ranAt:new Date().toISOString(),items:result.items,log:result.log};c.history=[record,...(c.history||[])].slice(0,100);saveConfig(c);return {...result,history:record}});
-app.whenReady().then(()=>{registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>{dailyBank.start();if(process.platform==='win32'){autoUpdateDetector=createAutoUpdateDetector({getDirectory:updateDirectoryResolver,currentVersion:()=>app.getVersion(),onAvailable:update=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('app-update-available',update)}});autoUpdateDetector.start()}});accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
+app.whenReady().then(()=>{workActivity=createWorkActivity({storeFile:path.join(app.getPath('userData'),'work-activity.json'),getRoot:getFinancialRoot});
+registerPdfPreviewProtocol();if(process.platform==='win32')app.setAppUserModelId('br.detran.atlashub');mainWindow=createWindow();mainWindow.webContents.once('did-finish-load',()=>{
+void scanWorkActivity().catch(()=>{});activityTimer=setInterval(()=>void scanWorkActivity().catch(()=>{}),120000);
+dailyBank.start();if(process.platform==='win32'){autoUpdateDetector=createAutoUpdateDetector({getDirectory:updateDirectoryResolver,currentVersion:()=>app.getVersion(),onAvailable:update=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('app-update-available',update)}});autoUpdateDetector.start()}});accountAutomation.start();notifyDueNotes();setInterval(notifyDueNotes,15000)});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
 
 
-app.on('before-quit',()=>{require('./workbook-session-cache').closeWorkbookCache();dailyBank.stop();accountAutomation.stop();autoUpdateDetector?.stop()});
+app.on('before-quit',()=>{require('./workbook-session-cache').closeWorkbookCache();clearInterval(activityTimer);dailyBank.stop();accountAutomation.stop();autoUpdateDetector?.stop()});

@@ -262,3 +262,20 @@ test('desfazer usa apenas o último registro confirmado e não ignora gravação
     mark(1,'undone');assert.equal(await latestUndoJournal(file),null);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+
+test('selos dos cards distinguem preenchimento salvo, pendência e conferência',()=>{
+  const {arrecCardState}=require('../arrecadacao-service');
+  const {book,lines,ws,values}=fixture(),summary=parseSummary(lines.join('\n'));
+  assert.equal(arrecCardState(null),'no-book');
+  assert.equal(arrecCardState(analyzeWorkbook(book,summary)),'pending');
+  const positions=[11,12,13,14,15,21,22,23,24,25,26,27,28,29,30,31,32];
+  fields.forEach(([id],i)=>{ws['C'+positions[i]]={t:'n',v:values[id]/100};});
+  ws.C7={t:'n',v:values.credito/100};
+  assert.equal(arrecCardState(analyzeWorkbook(book,summary)),'review');
+  for(const [id,row] of [['repasses',17],['receitas',34],['total',36]])ws['C'+row]={t:'n',v:values[id]/100};
+  assert.equal(arrecCardState(analyzeWorkbook(book,summary)),'filled');
+  const bad={...summary,issues:[{id:'total'}]};
+  assert.equal(arrecCardState(analyzeWorkbook(book,bad)),'different');
+  ws.C11.v=999;
+  assert.equal(arrecCardState(analyzeWorkbook(book,summary)),'different');
+});

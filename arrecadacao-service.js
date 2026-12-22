@@ -67,6 +67,15 @@ async function latestUndoJournal(file){
     throw new Error('Registro de desfazer inválido. Confira a pasta Atlas_Backups.');
   return {name,createdUtc:record.createdUtc,sheet:record.sheet,count:record.cells.length};
 }
+// Card labels describe the saved workbook. Excel recalculates totals again on execution.
+function arrecCardState(plan){
+  if(!plan)return 'no-book';
+  if(plan.status==='divergente'||plan.status==='divergente-pdf')return 'different';
+  const credit=plan.totals.find(t=>t.id==='credito');
+  const detailsMatch=plan.rows.every(r=>r.current===r.expected)&&credit?.current===credit?.expected;
+  if(detailsMatch)return plan.totals.every(t=>t.current===t.expected)?'filled':'review';
+  return 'pending';
+}
 function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=executeExcel,liveReader=readLiveWorkbook,testDefault=DEFAULT_TEST}){
   const plans=new Map(),running=new Set(),reviewCache=new Map();
   async function reviewRead(file,reader){
@@ -109,26 +118,26 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     const ctx=await context(mode,month);
     const chosen=ctx.booksList.includes(bookName)?bookName:ctx.booksList.length===1?ctx.booksList[0]:'';
     let book=null,bookError='';
-    if(chosen){try{book=await readBook(path.join(ctx.books,chosen));}catch(e){bookError=e.message;}}
+    if(chosen){try{book=await reviewRead(path.join(ctx.books,chosen),readBook);}catch(e){bookError=e.message;}}
     const pdfs=[];let cursor=0;
     async function worker(){
       while(cursor<ctx.pdfList.length){
         const name=ctx.pdfList[cursor++];
         try{
-          const summary=await inspectPdf(path.join(ctx.pdfs,name));
+          const summary=await reviewRead(path.join(ctx.pdfs,name),inspectPdf);
           if(Number(summary.date.slice(5,7))!==month)throw new Error('Data do crédito fora do mês selecionado.');
           const year=chosen?.match(/\b(20\d{2})\b/);
           if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano do crédito diferente da planilha.');
           const plan=book?analyzeWorkbook(book.book,summary):null;
-          pdfs.push({name,date:summary.date,status:plan?.status||'sem-planilha',total:summary.values.credito});
-        }catch(e){pdfs.push({name,status:'revisar',error:e.message});}
+          pdfs.push({name,date:summary.date,status:plan?.status||'sem-planilha',cardState:arrecCardState(plan),total:summary.values.credito});
+        }catch(e){pdfs.push({name,status:'revisar',cardState:'review',error:e.message});}
       }
     }
     await Promise.all(Array.from({length:Math.min(3,ctx.pdfList.length)},worker));
     pdfs.sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
     // Two PDFs for one date must never be applied independently without resolving the ambiguity.
     const counts=new Map();for(const p of pdfs)if(p.date)counts.set(p.date,(counts.get(p.date)||0)+1);
-    for(const p of pdfs)if(p.date&&counts.get(p.date)>1){p.status='revisar';p.error='Mais de um PDF para a mesma data de crédito.';}
+    for(const p of pdfs)if(p.date&&counts.get(p.date)>1){p.status='revisar';p.cardState='review';p.error='Mais de um PDF para a mesma data de crédito.';}
     return {mode,month,folders:{books:ctx.books,pdfs:ctx.pdfs},booksAvailable:ctx.booksAvailable,pdfsAvailable:ctx.pdfsAvailable,
       books:ctx.booksList,selectedBook:chosen,bookError,pdfs};
   }
@@ -234,4 +243,4 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
   }
   return {list,prepare,run,readPdf,viewPdf,catalog,openBook,isBookOpen,openBooks,compare,undoStatus,undo};
 }
-module.exports={latestUndoJournal,createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};
+module.exports={arrecCardState,latestUndoJournal,createArrecadacaoService,executeExcel,readLiveWorkbook,monthFolder,DEFAULT_TEST};

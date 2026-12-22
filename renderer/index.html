@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="arrec-automation.css">
   <link rel="stylesheet" href="update-offer.css">
   <link rel="stylesheet" href="empty-folders-ui.css">
+  <link rel="stylesheet" href="work-dashboard.css">
 </head>
 <body>
   <div class="app-shell">
@@ -43,23 +44,40 @@
     <main class="main-area">
       <header class="topbar">
         <div class="breadcrumbs"><span>Atlas Hub</span><span class="crumb-sep">/</span><b id="pageLabel">Visão geral</b></div>
-        <div class="topbar-right"><span class="local-pill"><span class="state-dot"></span> Conectado localmente</span><span class="top-avatar" id="profileInitialTop">?</span></div>
+        <div class="topbar-right"><span class="local-pill"><span class="state-dot"></span> Conectado localmente</span>
+        <div class="work-alert-wrap"><button class="work-bell" id="work-bell" aria-label="Abrir alertas" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 10h18c0-2-3-3-3-10M10 21h4"/></svg><span id="work-bell-count" hidden>0</span></button>
+          <section id="work-alert-panel" class="work-alert-panel" hidden><header><div><b>Central de alertas</b><small>Arquivos e conferências</small></div><button id="work-read-all">Marcar arquivos como lidos</button></header><div id="work-alert-list"></div></section>
+        </div><span class="top-avatar" id="profileInitialTop">?</span></div>
       </header>
 
       <div class="page-wrap">
-        <section class="page active" id="page-home">
+        <section class="page work-home active" id="page-home">
           <div class="page-heading home-heading">
-            <div><span class="eyebrow">CENTRO DE TRABALHO</span><h1 id="greetingSalute">Bom dia</h1><p>Arquivos, projetos e rotinas do seu trabalho em um só lugar.</p></div>
-            <button class="button button-primary" data-go="pdfs">Abrir PDFs <span>→</span></button>
+            <div><span class="eyebrow">CENTRO DE TRABALHO</span><h1 id="greetingSalute">Bom dia</h1><p>Seu trabalho, arquivos e prioridades de hoje em um só lugar.</p></div>
+            <button class="button button-secondary" id="work-refresh">↻ Atualizar atividade</button>
           </div>
-          <div class="welcome-card">
-            <div class="welcome-copy"><span class="welcome-kicker"><span class="sparkle">✳</span> SEU ESPAÇO DE TRABALHO</span><h2>Comece pelo que<br>precisa resolver.</h2><p>Abra uma área de trabalho ou crie uma automação para reduzir tarefas repetitivas.</p><div class="welcome-actions"><button class="button button-light" data-go="financeiro">Ver financeiro <span>→</span></button><button class="text-button" data-go="automations">Criar automação</button></div></div>
-            <div class="welcome-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-core"><img src="assets/atlas-mark.svg" alt=""></div><div class="art-chip chip-file">▤ <span>Arquivos</span></div><div class="art-chip chip-flow">⌘ <span>Fluxos</span></div><div class="art-chip chip-work">▦ <span>Trabalho</span></div></div>
+          <div class="work-welcome">
+            <div><span class="work-welcome-kicker">✳ &nbsp; SEU ESPAÇO DE TRABALHO</span><h2>Comece pelo que precisa resolver.</h2>
+              <p>Acompanhe as conferências, abra seus documentos e organize as próximas tarefas.</p>
+              <div class="work-welcome-actions"><button data-go="arrecadacao">Ver Arrecadação <span>→</span></button><button data-go="pdfs">Extratos diários</button><button id="work-new-task-hero">＋ Nova tarefa</button></div>
+            </div>
+            <div class="work-hero-art" aria-hidden="true">
+              <svg viewBox="0 0 330 155" fill="none"><g stroke="#bce6ce" stroke-opacity=".45" stroke-width="1.2"><path d="M50 42h72l32 35h45l39-42h55M50 115h72l32-38m45 0 39 43h55"/><circle cx="50" cy="42" r="4"/><circle cx="50" cy="115" r="4"/><circle cx="293" cy="35" r="4"/><circle cx="293" cy="120" r="4"/></g><rect x="148" y="52" width="54" height="50" rx="15" fill="#e5f5e9"/><path d="m163 79 9 9 17-22" stroke="#247351" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
           </div>
-          <div class="section-heading"><div><h2>Seu espaço hoje</h2><p>Acesso rápido às suas rotinas e locais encontrados no computador.</p></div></div>
-          <div class="metric-grid"><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-blue">▦</span><span class="metric-caption">ORGANIZAÇÃO</span></div><strong id="workspaceCount">0</strong><span>áreas de trabalho</span></article><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-green">⌘</span><span class="metric-caption">ROTINAS</span></div><strong id="automationCount">0</strong><span>automações salvas</span></article><article class="metric-card"><div class="metric-top"><span class="metric-icon icon-orange">▤</span><span class="metric-caption">ACESSO LOCAL</span></div><strong id="connectedCount">0</strong><span>locais acessíveis</span></article></div>
-          <div class="section-heading section-heading-spaced" id="home-workspace-heading"><div><h2>Continuar trabalhando</h2><p>Retome uma área ou navegue pelos locais disponíveis.</p></div></div>
-          <div id="recentWorkspaces" class="workspace-grid compact-grid"></div>
+          <div class="section-heading"><div><h2>Seu espaço hoje</h2><p>Atividade dos arquivos monitorados e conferências de arrecadação.</p></div><span class="work-scan-status" id="work-scan-status">Consultando atividade…</span></div>
+          <div class="work-notice" id="work-notice" hidden></div>
+          <div class="work-metrics">
+            <article class="work-metric tone-gold"><span class="work-metric-icon" data-work-icon="task"></span><div><small>Tarefas pendentes</small><strong id="work-task-count">0</strong><p id="work-task-caption">Suas tarefas abertas</p></div></article>
+            <article class="work-metric tone-coral"><span class="work-metric-icon" data-work-icon="bell"></span><div><small>Novos alertas</small><strong id="work-alert-count">0</strong><p id="work-alert-caption">Arquivos detectados</p></div></article>
+            <article class="work-metric tone-green"><span class="work-metric-icon" data-work-icon="check"></span><div><small>PDFs conferidos</small><strong id="work-processed-count">—</strong><div class="work-meter"><i id="work-meter-bar"></i></div><p id="work-processed-caption">Arrecadação do mês</p></div></article>
+          </div>
+          <section class="work-panel"><header><div><span class="eyebrow">TAREFAS E PRIORIDADES</span><h2>Próximas atividades</h2></div><button class="button button-secondary" id="work-new-task">＋ Nova tarefa</button></header><div id="work-task-list" class="work-rows"></div></section>
+          <div class="work-columns">
+            <section class="work-panel"><header><div><span class="eyebrow">ARQUIVOS MONITORADOS</span><h2>Modificações de hoje</h2></div></header><div id="work-modified-list" class="work-rows"></div></section>
+            <section class="work-panel"><header><div><span class="eyebrow">HISTÓRICO LOCAL</span><h2>Mais abertos no Atlas</h2></div></header><div id="work-used-list" class="work-rows"></div></section>
+          </div>
+          <section class="work-panel"><header><div><span class="eyebrow">ATIVIDADE RECENTE</span><h2>Novos arquivos e alertas</h2></div><button class="button button-secondary" id="work-show-alerts">Ver alertas</button></header><div id="work-recent-list" class="work-rows"></div></section>
           <div class="assistant-launch"><div><span class="assistant-symbol">✧</span><div><b>Quer localizar algo por uma frase?</b><small>Use o assistente para encontrar arquivos e iniciar rotinas guiadas.</small></div></div><button class="button button-secondary" data-open-assistant>Conversar com o Atlas</button></div>
           <div id="legacyAssistant" class="legacy-assistant" hidden>
             <div class="assistant-shell"><div class="assistant-head"><b>Assistente Atlas</b><button id="assistantClose" class="icon-button" aria-label="Fechar assistente">×</button></div><div id="messages" class="messages"></div><div class="composer"><input id="command" placeholder="Descreva a tarefa que quer realizar..." autocomplete="off"><button id="send" aria-label="Enviar">↑</button></div></div>
@@ -98,8 +116,9 @@
         <section class="page" id="page-arrecadacao">
           <div class="page-heading"><div><span class="eyebrow">PLANILHAS DE ARRECADAÇÃO</span><h1>Arrecadação</h1><p>Consulte as planilhas mensais e os PDFs originais do resumo diário.</p></div></div>
           <div class="finance-toolbar"><div><small>PASTA DE ARRECADAÇÃO</small><p id="arrec-folder">Carregando…</p></div><input id="arrec-search" type="search" placeholder="Buscar planilha ou mês" aria-label="Buscar planilha de arrecadação"><button class="button button-secondary" id="arrec-refresh">↻ Atualizar</button></div>
-          <section class="arrec-production"><div class="arrec-production-head"><div><span class="eyebrow">PRODUÇÃO · RESUMOS ORIGINAIS</span><h2>PDFs de arrecadação</h2></div><label>Mês <select id="arrec-production-month"></select></label><button class="button button-secondary" id="arrec-production-refresh">↻ Atualizar PDFs</button></div><p id="arrec-production-folder" role="status"></p><iframe id="arrec-production-pdfs" class="arrec-production-frame" title="Cards com prévias dos PDFs de arrecadação" src="atlas-pdf://viewer/arrec-cards.html"></iframe></section>
+          <section class="arrec-production"><div class="arrec-production-head"><div><span class="eyebrow">PRODUÇÃO · RESUMOS ORIGINAIS</span><h2>PDFs de arrecadação</h2></div><label>Mês <select id="arrec-production-month"></select></label><button class="button button-secondary" id="arrec-production-refresh">↻ Atualizar PDFs</button></div><p id="arrec-production-folder" role="status"></p><iframe id="arrec-production-pdfs" class="arrec-production-frame" title="Cards com prévias dos PDFs de arrecadação" src="atlas-pdf://viewer/arrec-cards.html?context=production"></iframe></section>
           <div class="arrec-entry"><div><b>Resumo diário de arrecadação</b><small>Compare os PDFs com a coluna da data do crédito e preencha os demonstrativos.</small></div><button class="button button-primary" id="arrec-launch">Abrir automação →</button></div>
+          <div class="arrec-books-heading"><div><span class="eyebrow">PASTAS DE TRABALHO</span><h2>Planilhas mensais</h2><p>Abra uma prévia ou compare com o resumo diário.</p></div></div>
           <p id="arrec-status" role="status"></p><div id="arrec-cards" class="finance-cards"></div>
           <section id="arrec-preview" class="finance-preview" hidden>
             <div class="finance-preview-head"><button class="button button-secondary" id="arrec-back">← Planilhas</button><div><small>PRÉVIA DA PASTA DE TRABALHO</small><h2 id="arrec-title"></h2></div><button class="button button-secondary" id="arrec-review-book">Comparar com PDF</button><button class="button button-primary" id="arrec-open">Abrir no Excel ↗</button></div>
@@ -196,7 +215,7 @@
   <div class="toast" id="toast" role="status"></div>
   <dialog id="arrec-dialog" class="arrec-dialog">
     <div class="arrec-shell">
-      <header class="arrec-head"><div><small>ATLAS HUB · ARRECADAÇÃO</small><h2>Preenchimento diário</h2><p>Selecione o resumo e confira a coluna de destino.</p></div><button id="arrec-close" class="button button-secondary" aria-label="Fechar">✕</button></header>
+      <header class="arrec-head"><div class="arrec-head-brand"><span class="arrec-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 13l2 2 5-5M8 18h8"/></svg></span><div><small>ATLAS HUB · ARRECADAÇÃO</small><h2>Preenchimento diário</h2><p>Selecione o resumo e confira a coluna de destino.</p></div></div><button id="arrec-close" class="button button-secondary" aria-label="Fechar">✕</button></header>
       <div class="arrec-controls">
         <label>Ambiente<select id="arrec-mode"><option value="test">Testes</option><option value="production">Produção</option></select></label>
         <label>Mês<select id="arrec-month"></select></label>
@@ -208,7 +227,7 @@
       <div id="arrec-live-status" class="arrec-live-status" role="status">Selecione um PDF para conferir os totais.</div>
       <div class="arrec-folders" id="arrec-folders"></div>
       <div class="arrec-work">
-        <aside class="arrec-files"><h3>Resumos diários</h3><p id="arrec-list-status" role="status"></p><iframe id="arrec-card-frame" title="Cards dos resumos diários" src="atlas-pdf://viewer/arrec-cards.html?context=automation"></iframe></aside>
+        <aside class="arrec-files"><div class="arrec-files-heading"><span class="arrec-files-kicker">DOCUMENTOS</span><h3>Resumos diários</h3></div><p id="arrec-list-status" role="status"></p><iframe id="arrec-card-frame" title="Cards dos resumos diários" src="atlas-pdf://viewer/arrec-cards.html?context=automation"></iframe></aside>
         <section class="arrec-preview">
           <div id="arrec-empty" class="arrec-empty">Selecione um PDF para ver a comparação.</div>
           <div id="arrec-compare" class="arrec-compare" hidden>
@@ -244,6 +263,14 @@
       </div>
     </div>
   </dialog>
+  <dialog id="work-task-dialog" class="work-task-dialog">
+    <form id="work-task-form"><header><h2>Nova tarefa</h2><button type="button" id="work-task-cancel" class="button button-secondary">✕</button></header>
+      <label>Título<input id="work-task-title" maxlength="160" required placeholder="Ex. Conferir arrecadação"></label>
+      <label>Data prevista<input id="work-task-due" type="date"></label>
+      <label>Prioridade<select id="work-task-priority"><option value="normal">Normal</option><option value="alta">Alta</option><option value="urgente">Urgente</option></select></label>
+      <button class="button button-primary" type="submit">Salvar tarefa</button>
+    </form>
+  </dialog>
   <script src="app.js"></script>
   <script src="update-offer.js"></script>
   <script src="empty-folders-ui.js"></script>
@@ -251,5 +278,6 @@
   <script src="daily-run.js"></script>
   <script src="arrec-automation-ui.js"></script>
   <script src="arrec-review-ui.js"></script>
+  <script src="work-dashboard.js"></script>
 </body>
 </html>

@@ -3,12 +3,12 @@
   if(!api||!$('arrec-dialog'))return;
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente','divergente-pdf':'Totais do PDF divergentes',revisar:'Revisar','sem-planilha':'Sem planilha'};
-  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0,undoRecord=null,undoArmed=false,undoing=false,undoRequest=0;
+  let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0,undoRecord=null,undoArmed=false,undoing=false,undoRequest=0,liveResult=null,loadedReviewId='',reviewStampKey='',activeReviewId='',pdfRevision=0,compareRequest=0;
   const cardFrame=$('arrec-card-frame');
   function sendCards(){
     cardFrame.contentWindow?.postMessage({type:'arrec-cards-list',revision:fileRevision,
       files:(state?.pdfs||[]).map(p=>p.name),available:!!state?.pdfsAvailable,selected,disabled:run,
-      details:Object.fromEntries((state?.pdfs||[]).map(p=>[p.name,(p.date?p.date.split('-').reverse().join('/')+' · ':'')+(statuses[p.status]||p.status)]))},'*');
+      details:Object.fromEntries((state?.pdfs||[]).map(p=>[p.name,{date:p.date?p.date.split('-').reverse().join('/'):'',state:p.cardState||'no-book',description:p.error||statuses[p.status]||''}]))},'*');
   }
   cardFrame.addEventListener('load',()=>cardFrame.contentWindow?.postMessage({type:'arrec-cards-ping'},'*'));
   window.addEventListener('message',event=>{
@@ -28,27 +28,52 @@
   const liveEnabled=$('arrec-live-enabled'),liveStatus=$('arrec-live-status');
   const liveMoney=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   try{liveEnabled.checked=localStorage.getItem('arrec-automation-compare')!=='off';}catch{}
+  function sendReview(){
+    if(run||!liveEnabled.checked||!liveResult||!activeReviewId||loadedReviewId!==activeReviewId)return;
+    const key=JSON.stringify([loadedReviewId,liveResult.source,liveResult.items]);
+    if(key===reviewStampKey)return;
+    reviewStampKey=key;
+    message('arrec-pdf-review',{reviewId:loadedReviewId,items:liveResult.items,source:liveResult.source});
+  }
+  function showLive(message,items=[],kind=''){
+    liveStatus.className='arrec-live-status '+kind;
+    liveStatus.replaceChildren();
+    const label=document.createElement('span');label.className='arrec-live-label';label.textContent=message;liveStatus.append(label);
+    for(const item of items){
+      const chip=document.createElement('span');chip.className='arrec-live-chip '+(item.status==='match'?'match':item.status==='different'?'different':'missing');
+      chip.textContent=(item.status==='match'?'✓ ':item.status==='different'?'≠ ':'· ')+item.label+' '+liveMoney(item.expected);
+      chip.title='PDF '+liveMoney(item.expected)+' · Planilha '+liveMoney(item.current);liveStatus.append(chip);
+    }
+  }
   async function compareLive(id){
-    if(!liveEnabled.checked){liveStatus.textContent='Comparação ao vivo desativada. A gravação continua exigindo validação dos totais.';return;}
-    if(!selected||!state?.selectedBook){liveStatus.textContent='Selecione o PDF e a planilha para comparar.';return;}
-    liveStatus.textContent='Comparando os totais com a planilha…';
+    if(!liveEnabled.checked){showLive('Comparação ao vivo desativada');return;}
+    if(!selected||!state?.selectedBook){showLive('Comparação ao vivo · Selecione um PDF e uma planilha');return;}
+    const request=++compareRequest;
+    showLive('Comparando os totais…');
     try{
       const result=await api.compare($('arrec-mode').value,+$('arrec-month').value,state.selectedBook,selected);
-      if(id!==generation||!liveEnabled.checked||!dialog.open||run)return;
+      if(id!==generation||request!==compareRequest||!liveEnabled.checked||!dialog.open||run)return;
+      liveResult=result;sendReview();
       const totals=result.items.filter(i=>['credito','repasses','receitas','total'].includes(i.id));
-      const prefix=result.source==='excel'?'Excel ao vivo':'Arquivo salvo';
-      liveStatus.textContent=prefix+' · '+totals.map(i=>i.label+' · PDF '+liveMoney(i.expected)+' / planilha '+liveMoney(i.current)+' '+(i.status==='match'?'✓':'≠')).join('  |  ')+(result.warning?' · '+result.warning:'');
-      liveStatus.className='arrec-live-status '+(totals.every(i=>i.status==='match')&&!result.warning?'good':'pending');
-    }catch(e){if(id===generation){liveStatus.textContent='Conferência indisponível · '+e.message;liveStatus.className='arrec-live-status pending';}}
+      showLive((result.source==='excel'?'Excel ao vivo':'Arquivo salvo')+(result.warning?' · '+result.warning:''),totals,
+        totals.every(i=>i.status==='match')&&!result.warning?'good':'pending');
+    }catch(e){if(id===generation)showLive('Conferência indisponível · '+e.message,[],'pending');}
   }
-  liveEnabled.onchange=()=>{try{localStorage.setItem('arrec-automation-compare',liveEnabled.checked?'on':'off');}catch{};void compareLive(generation);};
+  liveEnabled.onchange=()=>{if(!liveEnabled.checked){++compareRequest;liveResult=null;reviewStampKey='';message('arrec-pdf-review',{reviewId:loadedReviewId,items:null});$('arrec-pdf-state').textContent='Comparação desativada';}try{localStorage.setItem('arrec-automation-compare',liveEnabled.checked?'on':'off');}catch{};void compareLive(generation);};
   setInterval(()=>{if(dialog.open&&!run&&selected&&liveEnabled.checked)void compareLive(generation);},15000);
   const money=n=>n===null||n===undefined?'—':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const say=s=>{$('arrec-message').textContent=s;};
   const message=(type,extra={})=>frame.contentWindow?.postMessage({type,...extra},'*');
-  const sendPdf=()=>{if(pdfBytes)message('arrec-pdf-data',{bytes:pdfBytes});};
+  const sendPdf=()=>{if(pdfBytes){loadedReviewId='';reviewStampKey='';activeReviewId=generation+':'+(++pdfRevision);message('arrec-pdf-data',{bytes:pdfBytes,reviewId:activeReviewId});}};
   const setStage=s=>{if($('arrec-run-stage'))$('arrec-run-stage').textContent=s;};
-  window.addEventListener('message',e=>{if(e.source===frame.contentWindow&&e.data?.type==='arrec-pdf-ready')sendPdf();});
+  window.addEventListener('message',e=>{
+    if(e.source!==frame.contentWindow)return;
+    if(e.data?.type==='arrec-pdf-ready')sendPdf();
+    if(e.data?.type==='arrec-pdf-loaded'&&e.data.reviewId===activeReviewId&&!!activeReviewId){loadedReviewId=e.data.reviewId;sendReview();}
+    if(e.data?.type==='arrec-pdf-review-located'&&e.data.reviewId===activeReviewId&&!!activeReviewId&&!run&&liveEnabled.checked){
+      $('arrec-pdf-state').textContent=e.data.count+' / '+e.data.total+' selos · '+(liveResult?.source==='excel'?'Excel ao vivo':'arquivo salvo');
+    }
+  });
   frame.addEventListener('load',()=>message('arrec-pdf-ping'));
   months.forEach((m,i)=>$('arrec-month').add(new Option(m,String(i+1))));
   $('arrec-month').value=String(new Date().getMonth()+1);
@@ -69,7 +94,7 @@
     }catch(e){if(request===undoRequest)$('arrec-undo').title=e.message;}
   }
   function reset(){
-    plan=null;selected='';pdfBytes=null;armed=false;message('arrec-pdf-clear');
+    plan=null;selected='';pdfBytes=null;armed=false;liveResult=null;loadedReviewId='';reviewStampKey='';activeReviewId='';++compareRequest;message('arrec-pdf-clear');
     $('arrec-compare').hidden=true;$('arrec-empty').hidden=false;$('arrec-run').disabled=true;
     $('arrec-run').textContent='Preencher planilha';$('arrec-rows').replaceChildren();$('arrec-totals').replaceChildren();
     $('arrec-verification-totals').replaceChildren();
@@ -78,7 +103,7 @@
     $('arrec-verification-detail').textContent='Selecione um PDF para ver os valores. A execução abre o Excel e compara os totais exatamente antes de salvar.';
     setStage('ETAPA 1/3 · CONFERÊNCIA PRÉVIA');$('arrec-pdf-state').textContent='Aguardando execução';$('arrec-sheet-state').textContent='Aguardando execução';
     $('arrec-progress').value=0;$('arrec-log').replaceChildren();
-    liveStatus.className='arrec-live-status';liveStatus.textContent=liveEnabled.checked?'Selecione um PDF para conferir os totais.':'Comparação ao vivo desativada.';
+    showLive(liveEnabled.checked?'Comparação ao vivo · Selecione um PDF e uma planilha':'Comparação ao vivo desativada');
   }
   function log(s){const li=document.createElement('li');li.textContent=s;$('arrec-log').append(li);}
   function busy(value){
@@ -100,8 +125,8 @@
       state=s;void refreshUndo();const selectBook=$('arrec-book');selectBook.replaceChildren(new Option('Selecione a planilha',''));
       s.books.forEach(b=>selectBook.add(new Option(b,b)));selectBook.value=s.selectedBook||'';
       $('arrec-folders').textContent='Planilhas: '+s.folders.books+'  |  PDFs: '+s.folders.pdfs;
-      const pending=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status)).length;
-      $('arrec-list-status').textContent=!s.pdfsAvailable?'Pasta de PDFs indisponível.':s.pdfs.length+' documento(s) · '+pending+' pendente(s).';
+      const pending=s.pdfs.filter(p=>p.cardState==='pending').length;
+      $('arrec-list-status').textContent=!s.pdfsAvailable?'Pasta de PDFs indisponível.':s.pdfs.length+' documentos · '+pending+' pendentes';
       drawFiles();say(s.bookError||(!s.booksAvailable?'Pasta de planilhas indisponível.':s.selectedBook?'Selecione um PDF.':'Selecione a planilha mensal.'));
       const candidates=s.pdfs.filter(p=>['pendente','parcial','conferir','divergente-pdf'].includes(p.status));
       if(s.selectedBook&&candidates.length===1)await select(candidates[0].name);

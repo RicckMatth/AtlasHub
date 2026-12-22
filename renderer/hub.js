@@ -102,6 +102,7 @@
   }
   loadFinanceiro.request=0;
   async function showFinancePreview(file,sheet){
+    if(!sheet)void window.atlas.recordActivityView('finance-book',file.name).catch(()=>{});
     financeSelected=file.name;
     $('finance-cards').hidden=true;$('finance-status').hidden=true;$('finance-preview').hidden=false;
     $('finance-title').textContent=file.name;
@@ -143,7 +144,9 @@
       const card=document.createElement('button'),thumb=document.createElement('div'),info=document.createElement('div');
       card.className='finance-card';thumb.className='finance-thumb';thumb.textContent='Carregando prévia…';info.className='finance-card-info';
       const title=document.createElement('b'),meta=document.createElement('small');title.textContent=file.name.replace(/\.(xls|xlsx|xlsm|xlsb)$/i,'');meta.textContent=file.sheetNames.length+' abas · Abrir prévia →';
-      info.append(title,meta);card.append(thumb,info);root.append(card);card.onclick=()=>showArrecPreview(file);
+      info.append(title,meta);card.append(thumb,info);
+      if(file.month){const chip=document.createElement('span');chip.className='month-chip';chip.textContent=String(file.month).padStart(2,'0');chip.title='Mês da planilha';card.append(chip);}
+      root.append(card);card.onclick=()=>showArrecPreview(file);
       queue.push({file,thumb});
     }
     let cursor=0;
@@ -156,7 +159,13 @@
     }
     void Promise.all([worker(),worker()]);
   }
+  let arrecBooksDirty=false;
+  window.addEventListener('atlas-arrec-books-changed',()=>{
+    arrecBooksDirty=true;
+    if($('page-arrecadacao').classList.contains('active'))void loadArrecadacao();
+  });
   async function loadArrecadacao(refresh=false){
+    if(arrecBooksDirty){refresh=true;arrecBooksDirty=false;}
     if(!refresh&&(loadArrecadacao.loaded||loadArrecadacao.loading))return;
     if(refresh){arrecPreviews.clear();arrecListVersion++;arrecPreviewVersion++;}
     loadArrecadacao.loading=true;
@@ -174,6 +183,7 @@
   }
   loadArrecadacao.request=0;
   async function showArrecPreview(file,sheet=undefined,offset=0,column=0){
+    if(!sheet&&!offset&&!column)void window.atlas.recordActivityView('arrec-book',file.name).catch(()=>{});
     arrecSelected=file.name;arrecSheet=sheet||'';arrecOffset=offset;arrecColumn=column;
     $('arrec-cards').hidden=true;$('arrec-status').hidden=true;$('arrec-preview').hidden=false;$('arrec-title').textContent=file.name;
     const request=++arrecPreviewVersion;$('arrec-preview-status').textContent='Carregando a aba…';$('arrec-grid').replaceChildren();
@@ -219,9 +229,11 @@
   });
   function showModal(id) { $(id).hidden=false; }
   function hideModal(id) { $(id).hidden=true;if(id==='bankModal'&&queuedDailyBatch){const batch=queuedDailyBatch;queuedDailyBatch=null;setTimeout(()=>startDailyBank(batch),0);} }
-  function renderIdentity() { const name=model.profile?.displayName||'Usuário';const initials=name.slice(0,2).toUpperCase();const hour=new Date().getHours();$('greetingSalute').textContent=hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
-  function renderRoots() { const roots=model.folders; $('folderList').innerHTML=roots.length?roots.map(f=>`<button class="root-chip" title="${escape(f)}" data-root="${escape(f)}"><span>▤</span>${escape(rootLabel(f))}</button>`).join(''):'Nenhuma unidade acessível';$('connectedCount').textContent=roots.length;$('rootSelect').innerHTML=roots.map(f=>`<option value="${escape(f)}">${escape(rootLabel(f))}</option>`).join('');if(!roots.length)$('rootSelect').innerHTML='<option value="">Nenhuma unidade encontrada</option>';document.querySelectorAll('[data-root]').forEach(b=>b.onclick=()=>{model.currentFolder=b.dataset.root;showPage('explorer')}); }
-  function renderHome() { $('workspaceCount').textContent=model.workspaces.length;$('automationCount').textContent=model.automations.length;const list=model.workspaces.slice(-3).reverse();$('recentWorkspaces').innerHTML=list.length?list.map(w=>workspaceCard(w,true)).join(''):'<div class="home-empty">Crie uma área de trabalho para ter seus locais de uso diário à mão.</div>';document.querySelectorAll('[data-open-workspace]').forEach(b=>b.onclick=()=>openWorkspace(b.dataset.openWorkspace)); }
+  function renderIdentity() { const name=model.profile?.displayName||'Usuário';const initials=name.slice(0,2).toUpperCase();const hour=new Date().getHours();$('greetingSalute').textContent=(hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite')+', '+name.split(' ')[0]+'!';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
+  function renderRoots() { const roots=model.folders; $('folderList').innerHTML=roots.length?roots.map(f=>`<button class="root-chip" title="${escape(f)}" data-root="${escape(f)}"><span>▤</span>${escape(rootLabel(f))}</button>`).join(''):'Nenhuma unidade acessível';if($('connectedCount'))$('connectedCount').textContent=roots.length;$('rootSelect').innerHTML=roots.map(f=>`<option value="${escape(f)}">${escape(rootLabel(f))}</option>`).join('');if(!roots.length)$('rootSelect').innerHTML='<option value="">Nenhuma unidade encontrada</option>';document.querySelectorAll('[data-root]').forEach(b=>b.onclick=()=>{model.currentFolder=b.dataset.root;showPage('explorer')}); }
+  function renderHome(){
+    void window.workDashboard?.reloadTasks();
+  }
   function itemIcon(path,isFolder=false) { if(isFolder)return '<i class="file-glyph folder-glyph" aria-label="Pasta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H10l2 2h6.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg></i>';const ext=String(path).split('.').pop().toLowerCase();const map={pdf:['PDF','pdf'],xlsx:['XLS','excel'],xls:['XLS','excel'],xlsm:['XLS','excel'],xlsb:['XLS','excel'],csv:['CSV','excel'],tsv:['CSV','excel'],ods:['ODS','excel'],doc:['DOC','word'],docx:['DOC','word'],rtf:['DOC','word'],ppt:['PPT','slides'],pptx:['PPT','slides'],jpg:['IMG','image'],jpeg:['IMG','image'],png:['IMG','image'],gif:['IMG','image'],bmp:['IMG','image'],webp:['IMG','image'],svg:['SVG','image'],zip:['ZIP','archive'],rar:['RAR','archive'],'7z':['7Z','archive'],txt:['TXT','text'],md:['MD','text'],log:['LOG','text'],json:['{}','code'],xml:['XML','code'],html:['HTML','code'],htm:['HTML','code'],css:['CSS','code'],js:['JS','code'],py:['PY','code'],exe:['EXE','app'],msi:['APP','app'],mp3:['♫','audio'],wav:['♫','audio'],mp4:['▶','video'],mov:['▶','video'],avi:['▶','video']};const [label,tone]=map[ext]||['FILE','generic'];return `<i class="file-glyph file-glyph-${tone}" aria-label="Arquivo ${escape(ext||'sem extensão')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.8h8l5 5v13.4H6z"/><path class="file-fold" d="M14 2.8v5h5"/></svg><b>${label}</b></i>`; }
   function workspaceItemIsFolder(path){for(const w of model.workspaces){const item=(w.items||[]).find(x=>(typeof x==='string'?x:x.path)===path);if(item)return typeof item==='string'||item.kind==='folder'}const entry=model.entries.find(x=>x.path===path);return entry?.isDirectory??false}
   function workspaceCard(w,compact=false) { const items=w.items||w.folders||[];const priority=w.priority||'normal';return `<article class="workspace-card ${compact?'compact':''} priority-${escape(priority)}"><div class="workspace-card-top"><span class="workspace-mark">▦</span><span class="priority-tag ${escape(priority)}">${escape((priority==='normal'?'Normal':priority).toLocaleUpperCase('pt-BR'))}</span><button class="more-button" data-workspace-menu="${escape(w.id)}" title="Remover área">···</button></div><button class="workspace-card-main" data-open-workspace="${escape(w.id)}"><b>${escape(w.name)}</b><span>${escape(w.description||'Área de trabalho')}${w.category?` · ${escape(w.category)}`:''}</span><small>${items.length} item(ns) · ordem ${Number(w.order)||0}</small></button><div class="workspace-folder-list">${items.slice(0,3).map(item=>{const itemPath=typeof item==='string'?item:item.path;const isFolder=typeof item==='string'||item.kind==='folder';return `<span>${itemIcon(itemPath,isFolder)} ${escape(rootLabel(itemPath))}</span>`}).join('')}</div>${compact?'':`<div class="workspace-actions"><button data-config-viewer="${escape(w.id)}">Selecionar planilha da consulta</button><button data-start-viewer="${escape(w.id)}" ${w.accountViewer?'':'disabled'}>Abrir consulta</button></div>`}<div class="workspace-actions"><button data-edit-workspace="${escape(w.id)}">Editar área</button><button data-add-workspace-items="${escape(w.id)}">＋ Escolher arquivos e pastas</button></div></article>`; }
@@ -467,7 +479,7 @@
     $('newAutomation').onclick=()=>createTemplate('custom');$('scheduleNotice').onclick=()=>createTemplate('notification');$('newNote').onclick=()=>openNoteForm();document.querySelector('[data-create-note]').onclick=()=>openNoteForm();$('noteForm').onsubmit=saveNoteForm;document.querySelectorAll('[data-context-action]').forEach(b=>b.onclick=()=>contextAction(b.dataset.contextAction));$('closeContext').onclick=closeContext;$('contextBackdrop').onclick=e=>{if(e.target.id==='contextBackdrop')closeContext()};document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>createTemplate(b.dataset.template));$('automationGuide').onclick=()=>toast('Escolha um modelo ou crie uma automação. No editor, defina origem, arquivos de entrada, tratamentos e destino; o resumo à direita acompanha a configuração.');$('flowEditor').addEventListener('change',syncFlowEditor);$('flowEditor').addEventListener('click',e=>{const mode=e.target.closest('[data-flow-mode]');if(mode)setFlowMode(mode.dataset.flowMode)});$('flowEditor').addEventListener('input',syncFlowLive);$('flowName').oninput=()=>{$('flowSummary').innerHTML=flowSummaryMarkup()};$('previewFlow').onclick=previewFlow;$('saveFlow').onclick=saveFlow;$('runFlow').onclick=runFlow;
     document.querySelector('[data-open-assistant]').onclick=()=>{$('legacyAssistant').hidden=false;$('assistantClose').focus()};$('assistantClose').onclick=()=>$('legacyAssistant').hidden=true;
   }
-  async function init() { bindEvents();try{const [c,p,roots,cloneRoot]=await Promise.all([window.atlas.getConfig(),window.atlas.getUserProfile(),window.atlas.getRoots(),window.atlas.getManagedCopyRoot()]);model.folders=[...new Set([...(roots||[]),...(c.folders||[])])];model.cloneRoot=cloneRoot;model.workspaces=c.workspaces||[];model.automations=c.automations||[];model.history=c.history||[];model.favorites=c.favorites||[];model.notes=c.notes||[];model.itemMeta=c.itemMeta||{};model.profile=p;model.currentFolder=p.home;state.folders=(c.folders||[]).length?c.folders:[p.home];state.learned=c.learned||{};renderIdentity();setInterval(renderIdentity,60000);renderRoots();renderHome();renderAutomations();renderNotes();}catch(e){toast(e.message||'Não foi possível iniciar o Atlas Hub.',true)} }
+  async function init() { bindEvents();try{const [c,p,roots,cloneRoot]=await Promise.all([window.atlas.getConfig(),window.atlas.getUserProfile(),window.atlas.getRoots(),window.atlas.getManagedCopyRoot()]);model.folders=[...new Set([...(roots||[]),...(c.folders||[])])];model.cloneRoot=cloneRoot;model.workspaces=c.workspaces||[];model.automations=c.automations||[];model.history=c.history||[];model.favorites=c.favorites||[];model.notes=c.notes||[];model.tasks=c.tasks||[];model.itemMeta=c.itemMeta||{};model.profile=p;model.currentFolder=p.home;state.folders=(c.folders||[]).length?c.folders:[p.home];state.learned=c.learned||{};renderIdentity();setInterval(renderIdentity,60000);renderRoots();renderHome();renderAutomations();renderNotes();}catch(e){toast(e.message||'Não foi possível iniciar o Atlas Hub.',true)} }
   window.atlas.dailyBankStatus().then(dailyStatus).catch(()=>{});
   init();
   // Preload both libraries once, in the background, for the lifetime of this window.

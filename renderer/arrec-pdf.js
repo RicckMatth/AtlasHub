@@ -117,7 +117,7 @@ async function showReview(data){
       if(matches.length!==1)continue;
       const pos=matches[0],format=n=>n===null?'sem valor':(n/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
       marks.set(item.id,{...pos,state:item.status==='match'?'verified':item.status,
-        description:item.label+' · PDF '+format(item.expected)+' · Excel '+format(item.current)});
+        description:item.label+' · PDF '+format(item.expected)+' · '+(data.source==='saved'?'Planilha salva':'Excel')+' '+format(item.current)});
     }
     parent.postMessage({type:'arrec-pdf-review-located',reviewId,count:marks.size,total:items.length},'*');
     const p=await current.getPage(page),base=p.getViewport({scale:1});
