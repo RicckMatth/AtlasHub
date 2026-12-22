@@ -25,13 +25,17 @@ function Assert-WorkbookAvailable($file) {
 function Assert-PlannedTotals($plan) {
     if (@($plan.totals).Count -ne 4) { throw 'A conferencia dos quatro totais esta incompleta. O original foi preservado.' }
     $checked = @()
+    $ids = @($plan.totals | ForEach-Object { [string]$_.id } | Sort-Object -Unique)
+    if ($ids.Count -ne 4 -or @($ids | Where-Object { $_ -notin @('credito','repasses','receitas','total') }).Count) {
+        throw 'Identificadores de totais invalidos.'
+    }
     foreach ($t in $plan.totals) {
         if ($null -eq $t.planned -or $null -eq $t.expected) {
             throw ('Soma prevista ausente para ' + $t.label + '. O original foi preservado.')
         }
         $planned = [long]$t.planned
         $expected = [long]$t.expected
-        if ($planned -ne $expected) {
+        if ($planned -ne $expected -and !($plan.testTotals -and $t.id -in @('receitas','total'))) {
             throw ('Soma prevista divergente para ' + $t.label + '. PDF ' + $expected + ' centavos, demonstrativos ' + $planned + ' centavos. O original foi preservado.')
         }
         $checked += @{address=[string]$t.address;cents=$planned}
@@ -142,18 +146,24 @@ try {
             throw ('Foi criada uma formula no total em ' + $address + '. O original foi preservado.')
         }
         $actualCents = To-Cents $cell.Value2
-        if ($actualCents -ne [long]$t.expected) {
-            throw ('O total em ' + $address + ' nao confere exatamente com o PDF. Planilha ' + $actualCents + ' centavos, PDF ' + [long]$t.expected + ' centavos.')
+        $required = if ($plan.testTotals) { [long]$t.planned } else { [long]$t.expected }
+        if ($actualCents -ne $required) {
+            throw ('O total em ' + $address + ' nao confere com a soma calculada. Planilha ' + $actualCents + ' centavos, soma esperada ' + $required + ' centavos.')
         }
         $checked += @{address=$address;id=[string]$t.id;cents=$actualCents;expected=[long]$t.expected}
     }
-    Send-Event @{type='progress';stage='totals-exact';message='Os quatro totais foram comparados com o PDF, centavo por centavo.'}
+    $different = @($checked | Where-Object { $_.cents -ne $_.expected }).Count
+    if ($different) {
+        Send-Event @{type='progress';stage='totals-different';message='O Excel calculou os totais. Ha divergencias nos valores impressos no PDF.'}
+    } else {
+        Send-Event @{type='progress';stage='totals-exact';message='Os quatro totais foram comparados com o PDF, centavo por centavo.'}
+    }
     Send-Event @{type='progress';stage='save';message='Salvando diretamente na planilha original pelo Excel.'}
     $saveStarted = $true
     $book.Save()
     if (!$book.Saved) { throw 'O Excel nao confirmou o salvamento.' }
     foreach ($t in $checked) {
-        Send-Event @{type='progress';stage='total';address=$t.address;id=$t.id;cents=$t.cents;expected=$t.expected;message=('Total conferido exatamente com o PDF em ' + $t.address)}
+        Send-Event @{type='progress';stage='total';address=$t.address;id=$t.id;cents=$t.cents;expected=$t.expected;message=('Total calculado pelo Excel em ' + $t.address)}
     }
     $keepOpen = $true
     Send-Event @{type='result';ok=$true;backup=$backup}

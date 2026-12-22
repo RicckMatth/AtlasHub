@@ -135,6 +135,41 @@ test('os quatro totais previstos fecham em centavos e nenhum é escrito',()=>{
   ]);
   assert.ok(plan.writes.filter(w=>plan.totals.some(t=>t.address===w.address)).every(w=>w.kind==='credito'));
 });
+test('teste explícito mostra totais impressos errados e preserva o cálculo dos demonstrativos',async()=>{
+  const {book,lines,values}=fixture();
+  const bad=lines.map(s=>s.startsWith('VALOR TOTAL DOS RECEITAS')||s.startsWith('TOTAL (REPASSES + RECEITAS)')
+    ?s.replace(fmt(values[s.startsWith('VALOR')?'receitas':'total']),fmt(values[s.startsWith('VALOR')?'receitas':'total']+10000)):s);
+  assert.throws(()=>parseSummary(bad.join('\n')),/totais do PDF/);
+  const summary=parseSummary(bad.join('\n'),{allowInconsistent:true});
+  assert.deepEqual(summary.issues.map(i=>[i.id,i.difference]),[['receitas',10000],['total',10000]]);
+  const plan=analyzeWorkbook(book,summary);
+  assert.equal(plan.status,'divergente-pdf');assert.equal(plan.canTestTotals,true);
+  assert.equal(plan.totals.find(t=>t.id==='receitas').planned,values.receitas);
+  assert.throws(()=>validatePlannedTotals(plan.totals),/soma prevista/);
+  assert.doesNotThrow(()=>validatePlannedTotals(plan.totals,{testTotals:true}));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-arrec-different-'));
+  try{
+    const books=path.join(root,'01 - ARRECADAÇÃO'),pdfs=path.join(root,'12 - DEZEMBRO');
+    fs.mkdirSync(books);fs.mkdirSync(pdfs);
+    const name='12- DEZEMBRO- ARREC.xls',pdf='16.12.2026.pdf';
+    XLSX.writeFile(book,path.join(books,name),{bookType:'biff8'});await writePdf(path.join(pdfs,pdf),bad);
+    let calls=0;
+    const svc=createArrecadacaoService({getFinancialRoot:async()=>root,testDefault:root,writer:async p=>{
+      calls++;assert.equal(p.testTotals,true);assert.equal(p.totals.find(t=>t.id==='total').planned,values.total);
+      return {backup:'backup'};
+    }});
+    const preview=await svc.prepare('test',12,name,pdf);
+    await assert.rejects(()=>svc.run(preview.token),/disponível/);assert.equal(calls,0);
+    const result=await svc.run(preview.token,()=>{},{testTotals:true});
+    assert.equal(result.testTotals,true);assert.equal(calls,1);
+    const prod=path.join(root,'01 - ARRECADAÇÃO'),prodPdfs=path.join(prod,'Resumo diário de arrecadação','12 - DEZEMBRO');
+    fs.mkdirSync(prodPdfs,{recursive:true});
+    fs.copyFileSync(path.join(books,name),path.join(prod,name));fs.copyFileSync(path.join(pdfs,pdf),path.join(prodPdfs,pdf));
+    const production=await svc.prepare('production',12,name,pdf);
+    await assert.rejects(()=>svc.run(production.token,()=>{},{testTotals:true}),/disponível/);
+    assert.equal(calls,1);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
 test('compara o PDF com células salvas ou abertas sem alterar a planilha',()=>{
   const {book,ws,lines,values}=fixture(),summary=parseSummary(lines.join('\n'));
   const layout=comparisonLayout(book,summary.date);

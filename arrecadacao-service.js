@@ -7,6 +7,7 @@ const MONTHS=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGO
 const DEFAULT_TEST=String.raw`U:\Testes\Arrecadação`;
 const monthFolder=m=>String(m).padStart(2,'0')+' - '+MONTHS[m-1];
 const basenameOnly=(name,ext)=>typeof name==='string'&&name.length>0&&path.basename(name)===name&&!/[\\/]/.test(name)&&ext.test(name);
+const inspectPdf=file=>pdfSummary(file,{allowInconsistent:true});
 async function readBook(file){const bytes=await fs.promises.readFile(file);return {book:readWorkbook(bytes),hash:digest(bytes)};}
 async function readLiveWorkbook(file,layout){
   if(process.platform!=='win32')return null;
@@ -100,7 +101,7 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
       while(cursor<ctx.pdfList.length){
         const name=ctx.pdfList[cursor++];
         try{
-          const summary=await pdfSummary(path.join(ctx.pdfs,name));
+          const summary=await inspectPdf(path.join(ctx.pdfs,name));
           if(Number(summary.date.slice(5,7))!==month)throw new Error('Data do crédito fora do mês selecionado.');
           const year=chosen?.match(/\b(20\d{2})\b/);
           if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano do crédito diferente da planilha.');
@@ -119,14 +120,14 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
   }
   async function prepare(mode,month,bookName,pdfName){
     const paths=await selected(mode,month,bookName,pdfName);
-    const [summary,loaded]=await Promise.all([pdfSummary(paths.pdf),readBook(paths.book)]);
+    const [summary,loaded]=await Promise.all([inspectPdf(paths.pdf),readBook(paths.book)]);
     if(Number(summary.date.slice(5,7))!==month)throw new Error('Data fora do mês selecionado.');
     const year=bookName.match(/\b(20\d{2})\b/);
     if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano da planilha diferente do PDF.');
     const ctx=await context(mode,month);
     // Require a unique credit date among all readable summaries.
     for(const other of ctx.pdfList.filter(n=>n!==pdfName)){
-      let s;try{s=await pdfSummary(path.join(ctx.pdfs,other));}catch{continue;}
+      let s;try{s=await inspectPdf(path.join(ctx.pdfs,other));}catch{continue;}
       if(s.date===summary.date)throw new Error('Há outro PDF para a mesma data. Resolva a duplicidade na pasta.');
     }
     const analysis=analyzeWorkbook(loaded.book,summary);
@@ -136,9 +137,10 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
     while(plans.size>30)plans.delete(plans.keys().next().value);
     return {token,...analysis};
   }
-  async function run(token,emit=()=>{}){
+  async function run(token,emit=()=>{},options={}){
     const p=plans.get(token);if(!p||Date.now()-p.created>15*60*1000)throw new Error('Prévia expirada. Selecione o PDF novamente.');
-    if(!(['pendente','parcial'].includes(p.analysis.status)&&p.analysis.writes.length||p.analysis.status==='conferir'))throw new Error('Este lote não está disponível para preenchimento.');
+    const testTotals=options.testTotals===true&&p.mode==='test'&&p.analysis.canTestTotals;
+    if(!(testTotals||['pendente','parcial'].includes(p.analysis.status)&&p.analysis.writes.length||p.analysis.status==='conferir'))throw new Error('Este lote não está disponível para preenchimento.');
     const key=path.resolve(p.book).toLowerCase();
     if(running.has(key))throw new Error('Esta planilha já está sendo preenchida.');
     running.add(key);plans.delete(token);
@@ -146,13 +148,13 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
       emit({stage:'check',message:'Verificando os arquivos de origem…'});
       const current=await selected(p.mode,p.month,p.bookName,p.pdfName);
       if(current.book!==p.book||current.pdf!==p.pdf)throw new Error('A pasta mudou. Refaça a prévia.');
-      validatePlannedTotals(p.analysis.totals);
+      validatePlannedTotals(p.analysis.totals,{testTotals});
       const [bookBytes,pdfBytes]=await Promise.all([fs.promises.readFile(p.book),fs.promises.readFile(p.pdf)]);
       if(digest(bookBytes)!==p.bookHash||digest(pdfBytes)!==p.pdfHash)throw new Error('Os arquivos mudaram. Atualize a prévia antes de preencher.');
       const result=await writer({file:p.book,hash:p.bookHash,sheet:p.analysis.sheet,column:p.analysis.column,
-        writes:p.analysis.writes,rows:p.analysis.rows,totals:p.analysis.totals},event=>emit({stage:'write',...event}));
-      emit({stage:'done',message:'Demonstrativos e crédito conferidos com o PDF. Os demais totais e o GR foram preservados.',backup:result.backup});
-      return result;
+        writes:p.analysis.writes,rows:p.analysis.rows,totals:p.analysis.totals,testTotals},event=>emit({stage:'write',...event}));
+      emit({stage:'done',message:testTotals?'Teste concluído com divergências nos totais impressos.':'Demonstrativos e crédito conferidos com o PDF. Os demais totais e o GR foram preservados.',backup:result.backup});
+      return {...result,testTotals,sourceIssues:p.analysis.sourceIssues};
     }finally{running.delete(key);}
   }
   async function readPdf(token){
@@ -180,7 +182,7 @@ function createArrecadacaoService({getFinancialRoot,config=()=>({}),writer=execu
   }
   async function compare(mode,month,bookName,pdfName){
     const paths=await selected(mode,month,bookName,pdfName);
-    const [summary,loaded]=await Promise.all([reviewRead(paths.pdf,pdfSummary),reviewRead(paths.book,readBook)]);
+    const [summary,loaded]=await Promise.all([reviewRead(paths.pdf,inspectPdf),reviewRead(paths.book,readBook)]);
     if(Number(summary.date.slice(5,7))!==month)throw new Error('Data do crédito fora do mês selecionado.');
     const year=bookName.match(/\b(20\d{2})\b/);
     if(year&&year[1]!==summary.date.slice(0,4))throw new Error('Ano da planilha diferente do PDF.');

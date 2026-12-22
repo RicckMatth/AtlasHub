@@ -76,7 +76,7 @@ async function addMark(data){
       if(!names.some(name=>text.includes(name)))continue;
       const amount=line.items.filter(i=>trailingCents(i.str)===data.cents).sort((a,b)=>(b.x+b.width)-(a.x+a.width))[0];
       if(!amount)continue;
-      marks.set(data.id,{page:p,x:amount.x,y:amount.y,width:amount.width,height:amount.height,state:data.state});
+      marks.set(data.id,{page:p,x:amount.x,y:amount.y,width:amount.width,height:amount.height,state:data.state,description:data.description});
       if(p===page){
         const current=await doc.getPage(p),base=current.getViewport({scale:1});
         paintMarks(current.getViewport({scale:Math.max(.1,(view.clientWidth-56)/base.width)}));

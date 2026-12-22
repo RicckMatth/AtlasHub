@@ -75,6 +75,7 @@
     const state=result.status==='match'?'✓ Todos os valores coincidem centavo por centavo.':
       result.status==='different'?'Há valores divergentes. Confira as linhas destacadas.':'Há células sem valor na planilha.';
     message(state+' '+counts+'/'+result.items.length+' valores iguais · '+source+' · '+result.date.split('-').reverse().join('/')+
+      (result.sourceIssues?.length?' · Os totais impressos não fecham com os demonstrativos.':'')+
       (result.warning?' · '+result.warning:''),result.status==='match'&&!result.warning?'good':result.status==='different'?'bad':'');
     const totals=$('arrec-review-totals'),rows=$('arrec-review-rows');totals.replaceChildren();rows.replaceChildren();
     const names={credito:'Crédito',repasses:'Repasses',receitas:'Receitas',total:'Total geral'};

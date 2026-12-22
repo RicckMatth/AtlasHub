@@ -2,7 +2,7 @@
   const api=window.arrecAutomation,$=id=>document.getElementById(id);
   if(!api||!$('arrec-dialog'))return;
   const dialog=$('arrec-dialog'),frame=$('arrec-pdf-frame'),months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-  const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente',revisar:'Revisar','sem-planilha':'Sem planilha'};
+  const statuses={preenchido:'✓ Preenchido',pendente:'Pendente',parcial:'Parcial',conferir:'Conferir recálculo',divergente:'Divergente','divergente-pdf':'Totais do PDF divergentes',revisar:'Revisar','sem-planilha':'Sem planilha'};
   let state=null,plan=null,selected='',generation=0,run=false,pdfBytes=null,armed=false,fileRevision=0;
   const cardFrame=$('arrec-card-frame');
   function sendCards(){
@@ -86,7 +86,7 @@
       const pending=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status)).length;
       $('arrec-list-status').textContent=!s.pdfsAvailable?'Pasta de PDFs indisponível.':s.pdfs.length+' documento(s) · '+pending+' pendente(s).';
       drawFiles();say(s.bookError||(!s.booksAvailable?'Pasta de planilhas indisponível.':s.selectedBook?'Selecione um PDF.':'Selecione a planilha mensal.'));
-      const candidates=s.pdfs.filter(p=>['pendente','parcial','conferir'].includes(p.status));
+      const candidates=s.pdfs.filter(p=>['pendente','parcial','conferir','divergente-pdf'].includes(p.status));
       if(s.selectedBook&&candidates.length===1)await select(candidates[0].name);
     }catch(e){if(id===generation){say(e.message);$('arrec-list-status').textContent='Falha ao consultar as pastas.';}}
   }
@@ -105,7 +105,7 @@
     for(const t of plan.totals){
       const line=document.createElement('div');line.className='arrec-total';line.dataset.address=t.address;
       const label=document.createElement('span');label.textContent=t.label+' · '+t.address;
-      const cellConflict=!t.formula&&typeof t.current==='number'&&t.current!==0&&t.current!==t.expected;
+      const cellConflict=!t.formula&&typeof t.current==='number'&&t.current!==0&&t.current!==(pdfDifferent?t.planned:t.expected);
       const val=document.createElement('span');
       val.textContent='PDF '+money(t.expected)+' | Soma prevista '+money(t.planned)+' | Célula '+money(t.current)+(t.id==='credito'?' · crédito':' · preservada');
       if(t.planned===t.expected&&!cellConflict){
@@ -117,15 +117,18 @@
     const summary=$('arrec-verification'),pdfCloses=plan.totals.every(t=>t.planned===t.expected);
     const totalsCurrentExact=plan.totals.every(t=>t.current===t.expected&&!t.formula);
     summary.classList.toggle('is-good',plan.status==='preenchido'&&totalsCurrentExact);
-    summary.classList.toggle('is-bad',plan.status==='divergente');
-    summary.classList.toggle('is-pending',!(plan.status==='preenchido'&&totalsCurrentExact)&&plan.status!=='divergente');
-    $('arrec-verification-icon').textContent=plan.status==='divergente'?'!':plan.status==='preenchido'&&totalsCurrentExact?'✓':'≈';
-    $('arrec-verification-title').textContent=plan.status==='divergente'?'Há divergência na planilha':
+    const pdfDifferent=plan.status==='divergente-pdf';
+    summary.classList.toggle('is-bad',plan.status==='divergente'||pdfDifferent);
+    summary.classList.toggle('is-pending',!(plan.status==='preenchido'&&totalsCurrentExact)&&plan.status!=='divergente'&&!pdfDifferent);
+    $('arrec-verification-icon').textContent=plan.status==='divergente'||pdfDifferent?'!':plan.status==='preenchido'&&totalsCurrentExact?'✓':'≈';
+    $('arrec-verification-title').textContent=pdfDifferent?'Totais impressos divergem dos demonstrativos':plan.status==='divergente'?'Há divergência na planilha':
       plan.status==='preenchido'&&totalsCurrentExact?'Demonstrativos e totais conferidos':
       plan.status==='conferir'?'Prévia pronta · totais serão validados no Excel':
       plan.status==='preenchido'?'Demonstrativos preenchidos · totais aguardando confirmação exata':
       'Prévia pronta · valores serão conferidos antes de salvar';
-    $('arrec-verification-detail').textContent=plan.status==='divergente'
+    $('arrec-verification-detail').textContent=pdfDifferent
+      ?'Os demonstrativos foram lidos normalmente. Compare a soma calculada com o total impresso abaixo. '+(plan.canTestTotals&&$('arrec-mode').value==='test'?'No ambiente de testes, você pode executar o preenchimento e conferir o recálculo no Excel.':'A gravação está bloqueada para este PDF.')
+      :plan.status==='divergente'
       ?'Nenhuma célula será alterada. Confira os demonstrativos ou algum total já preenchido que divergiu. As fórmulas e o GR permanecem protegidos.'
       :plan.status==='preenchido'&&totalsCurrentExact
         ?'Os valores já estão preenchidos. Os quatro totais coincidem centavo por centavo.'
@@ -144,15 +147,16 @@
       const title=document.createElement('small');title.textContent=t.id==='credito'?'Crédito':t.id==='repasses'?'Repasses':t.id==='receitas'?'Receitas':'Total geral';
       const compare=document.createElement('strong');compare.textContent=(forecastMatches?'PDF ':'! PDF ')+money(t.expected);
       const actual=document.createElement('span');
-      actual.textContent=matches?'✓ Valor atual exato':forecastMatches?'Prévia '+money(t.planned)+' · validar no Excel':'Prévia divergente';
+      actual.textContent=!forecastMatches?'Soma dos demonstrativos '+money(t.planned)+' · diferença '+money(t.expected-t.planned):matches?'✓ Valor atual exato':'Prévia '+money(t.planned)+' · validar no Excel';
       if(cellConflict){card.className='arrec-check-card is-bad';actual.textContent='Valor já preenchido diverge do PDF';}
       card.append(title,compare,actual);cards.append(card);
     }
-    const enabled=(['pendente','parcial'].includes(plan.status)&&plan.writes.length>0)||plan.status==='conferir';
-    $('arrec-run').textContent=plan.status==='conferir'?(plan.writes.length?'Preencher e conferir totais':'Conferir totais no Excel'):'Preencher planilha';
+    const testDivergence=pdfDifferent&&plan.canTestTotals&&$('arrec-mode').value==='test';
+    const enabled=testDivergence||(['pendente','parcial'].includes(plan.status)&&plan.writes.length>0)||plan.status==='conferir';
+    $('arrec-run').textContent=testDivergence?'Testar divergência no Excel':plan.status==='conferir'?(plan.writes.length?'Preencher e conferir totais':'Conferir totais no Excel'):'Preencher planilha';
     $('arrec-run').disabled=!enabled;$('arrec-progress').max=Math.max(1,plan.writes.length+plan.totals.length);$('arrec-progress').value=0;
-    setStage(plan.status==='preenchido'&&totalsCurrentExact?'CONCLUÍDO · CONFERÊNCIA EXATA':'ETAPA 1/3 · CONFERÊNCIA PRÉVIA');
-    say(plan.status==='divergente'?'Há demonstrativos ou um total preenchido divergente. Confira os valores antes de preencher.':
+    setStage(pdfDifferent?'PRÉVIA · TOTAIS DIVERGENTES':plan.status==='preenchido'&&totalsCurrentExact?'CONCLUÍDO · CONFERÊNCIA EXATA':'ETAPA 1/3 · CONFERÊNCIA PRÉVIA');
+    say(pdfDifferent?'O PDF imprime totais diferentes da soma dos demonstrativos.':plan.status==='divergente'?'Há demonstrativos ou um total preenchido divergente. Confira os valores antes de preencher.':
       plan.status==='preenchido'&&totalsCurrentExact?'Demonstrativos e totais já conferidos exatamente.':
       plan.status==='preenchido'?'Os demonstrativos já estão preenchidos. Execute a conferência dos totais no Excel.':
       'Prévia pronta. O Excel será exibido e os totais serão conferidos centavo por centavo.');
@@ -199,6 +203,7 @@
     }
     if(e.stage==='cell'){setStage('ETAPA 2/3 · PREENCHIMENTO AO VIVO');$('arrec-sheet-state').textContent='Preenchendo '+e.address;}
     if(e.stage==='totals-exact'){setStage('ETAPA 3/3 · TOTAIS EXATOS');$('arrec-verification-title').textContent='Quatro totais conferidos centavo por centavo';}
+    if(e.stage==='totals-different'){setStage('ETAPA 3/3 · DIVERGÊNCIA CONFIRMADA');$('arrec-verification-title').textContent='Excel calculou valores diferentes dos impressos';}
     if(e.stage==='save'){setStage('ETAPA 3/3 · SALVANDO A PLANILHA ORIGINAL');$('arrec-sheet-state').textContent='Salvando pelo Excel';}
     if(e.stage==='cell'){
       if(e.kind==='credito'){
@@ -213,7 +218,15 @@
     }
     if(e.stage==='total'){
       const total=plan.totals.find(t=>t.address===e.address);
-      if(!total||e.cents!==total.expected||e.expected!==total.expected)return;
+      if(!total||e.expected!==total.expected)return;
+      if(e.cents!==total.expected){
+        const line=[...$('arrec-totals').children].find(r=>r.dataset.address===e.address);
+        if(line){line.lastChild.textContent='PDF '+money(total.expected)+' | Excel '+money(e.cents)+' · ≠ Divergente';line.lastChild.className='arrec-bad';}
+        const card=[...$('arrec-verification-totals').children].find(n=>n.dataset.address===e.address);
+        if(card){card.className='arrec-check-card is-bad';card.lastChild.textContent='Excel '+money(e.cents)+' · PDF '+money(total.expected)+' · ≠';}
+        message('arrec-pdf-mark',{id:total.id,cents:total.expected,state:'different',description:'Total impresso '+money(total.expected)+' · Excel '+money(e.cents)});
+        return;
+      }
       const line=[...$('arrec-totals').children].find(r=>r.dataset.address===e.address);
       if(line){
         line.lastChild.textContent='PDF '+money(total.expected)+' | Excel '+money(e.cents)+' · ✓ Exato';
@@ -229,24 +242,30 @@
     }
   });
   $('arrec-run').onclick=async()=>{
-    if(run||!plan||(!plan.writes.length&&plan.status!=='conferir'))return;
+    const testTotals=plan?.canTestTotals&&plan.status==='divergente-pdf'&&$('arrec-mode').value==='test';
+    if(run||!plan||(!plan.writes.length&&plan.status!=='conferir'&&!testTotals))return;
     if(!armed){
       armed=true;
       const checkingOnly=plan.status==='conferir'&&!plan.writes.length;
-      $('arrec-run').textContent=checkingOnly?'Confirmar conferência':'Confirmar gravação';
-      say(checkingOnly?'Confirme para usar a planilha selecionada, recalcular e conferir os totais no Excel.':
+      $('arrec-run').textContent=testTotals?'Confirmar teste com divergência':checkingOnly?'Confirmar conferência':'Confirmar gravação';
+      say(testTotals?'Este teste salvará os demonstrativos na planilha de testes e mostrará os totais calculados ao lado dos impressos. Confirme para continuar.':checkingOnly?'Confirme para usar a planilha selecionada, recalcular e conferir os totais no Excel.':
         'Confirme para preencher ao vivo a planilha selecionada, mesmo se ela já estiver aberta. Salve alterações pendentes antes de continuar.');
       return;
     }
     busy(true);$('arrec-run').disabled=true;armed=false;
     try{
-      const result=await api.run(plan.token);
-      say('✓ Planilha salva. Backup em '+result.backup);log('Backup: '+result.backup);
+      const result=await api.run(plan.token,!!testTotals);
+      say((result.testTotals?'Teste salvo com divergência nos totais do PDF. Backup em ':'✓ Planilha salva. Backup em ')+result.backup);log('Backup: '+result.backup);
       $('arrec-verification').classList.remove('is-pending','is-bad');$('arrec-verification').classList.add('is-good');
       $('arrec-verification-icon').textContent='✓';$('arrec-verification-title').textContent='Planilha salva · somas conferidas';
       $('arrec-verification-detail').textContent='A planilha original foi salva pelo Excel. Os quatro totais coincidem com o PDF centavo por centavo. Fórmulas e GR foram preservados. Último backup em '+result.backup;
+      if(result.testTotals){
+        $('arrec-verification').classList.remove('is-good');$('arrec-verification').classList.add('is-bad');
+        $('arrec-verification-icon').textContent='!';$('arrec-verification-title').textContent='Teste salvo · totais do PDF divergentes';
+        $('arrec-verification-detail').textContent='O Excel calculou os totais e sinalizou os valores impressos divergentes. Backup em '+result.backup;
+      }
       $('arrec-progress').value=$('arrec-progress').max;$('arrec-run').textContent='Concluído';
-      setStage('CONCLUÍDO · TOTAIS EXATOS');$('arrec-sheet-state').textContent='Salvo e conferido';$('arrec-pdf-state').textContent='Valores marcados ✓';
+      setStage(result.testTotals?'CONCLUÍDO · DIVERGÊNCIA IDENTIFICADA':'CONCLUÍDO · TOTAIS EXATOS');$('arrec-sheet-state').textContent='Salvo e conferido';$('arrec-pdf-state').textContent=result.testTotals?'Totais divergentes ≠':'Valores marcados ✓';
       plan=null;busy(false);
       const book=state.selectedBook;
       // Refresh status without discarding the completed activity report.

@@ -166,9 +166,9 @@ ipcMain.handle('arrec-review-open',async(_,mode,month,book)=>{
 ipcMain.handle('arrec-automation-prepare',async(_,mode,month,book,pdf)=>arrecAutomation.prepare(mode,month,book,pdf));
 ipcMain.handle('arrec-automation-view-pdf',async(_,mode,month,name)=>arrecAutomation.viewPdf(mode,month,name));
 ipcMain.handle('arrec-automation-pdf',async(_,token)=>arrecAutomation.readPdf(token));
-ipcMain.handle('arrec-automation-run',async(event,token)=>arrecAutomation.run(token,data=>{
+ipcMain.handle('arrec-automation-run',async(event,token,testTotals=false)=>arrecAutomation.run(token,data=>{
   if(!event.sender.isDestroyed())event.sender.send('arrec-automation-progress',data);
-}));
+},{testTotals:testTotals===true}));
 ipcMain.handle('arrec-automation-root',async event=>{
   const win=BrowserWindow.fromWebContents(event.sender);
   const options={title:'Selecionar pasta de testes de arrecadação',defaultPath:config().arrecTestRoot||String.raw`U:\Testes\Arrecadação`,properties:['openDirectory']};

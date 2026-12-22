@@ -41,7 +41,7 @@ function validDateBR(s){
   const [,d,mo,y]=m,dt=new Date(Date.UTC(+y,+mo-1,+d));
   return dt.getUTCFullYear()===+y&&dt.getUTCMonth()===+mo-1&&dt.getUTCDate()===+d ? y+'-'+mo+'-'+d:'';
 }
-function parseSummary(text){
+function parseSummary(text,{allowInconsistent=false}={}){
   if(!normalize(text).includes('RESUMODIARIODEARRECADACAO'))throw new Error('O PDF não é um resumo diário de arrecadação.');
   const dates=[...String(text).matchAll(/DATA\s+DO\s+CR[EÉ]DITO[.\s]*:\s*(\d{2}\/\d{2}\/\d{4})/gi)].map(m=>validDateBR(m[1]));
   if(dates.length!==1||!dates[0])throw new Error('Data do crédito ausente ou ambígua.');
@@ -58,9 +58,13 @@ function parseSummary(text){
   if(missing.length)throw new Error('Indicadores ausentes no PDF: '+missing.join(', '));
   const rep=fields.slice(0,5).reduce((a,[id])=>a+values[id],0);
   const rec=fields.slice(5).reduce((a,[id])=>a+values[id],0);
-  if(rep!==values.repasses||rec!==values.receitas||rep+rec!==values.total||values.total!==values.credito)
+  const calculated={repasses:rep,receitas:rec,total:rep+rec,credito:rep+rec};
+  const issues=controls.filter(([id])=>values[id]!==calculated[id]).map(([id])=>({
+    id,printed:values[id],calculated:calculated[id],difference:values[id]-calculated[id]
+  }));
+  if(issues.length&&!allowInconsistent)
     throw new Error('Os totais do PDF não fecham. Confira o documento antes de preencher.');
-  return {date:dates[0],values};
+  return {date:dates[0],values,issues};
 }
 function cellCents(cell){
   if(!cell||cell.v===undefined||cell.v===null||cell.v==='')return null;
@@ -124,9 +128,14 @@ function analyzeWorkbook(book,summary){
   const allMatched=matching===rows.length&&credit.current===credit.expected&&!formulaTotalsNeedCheck;
   // Credit is copied from the PDF. Other total cells and GR remain untouched.
   const totalsClose=totals.every(t=>t.planned===t.expected);
-  const conflict=rows.some(r=>r.conflict)||!totalsClose||
-    totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==t.expected&&!t.formula);
-  const status=conflict?'divergente':allMatched?'preenchido':
+  const sourceIssues=summary.issues||[];
+  const existingConflict=rows.some(r=>r.conflict)||
+    totals.some(t=>typeof t.current==='number'&&t.current!==0&&t.current!==(sourceIssues.length?t.planned:t.expected)&&!t.formula);
+  const conflict=existingConflict||!totalsClose;
+  // The test workflow may exercise only wrong printed revenue/grand totals.
+  const canTestTotals=sourceIssues.length>0&&sourceIssues.every(i=>['receitas','total'].includes(i.id))&&
+    !existingConflict&&totals.filter(t=>['credito','repasses'].includes(t.id)).every(t=>t.planned===t.expected);
+  const status=sourceIssues.length?'divergente-pdf':conflict?'divergente':allMatched?'preenchido':
     matching===rows.length&&(credit.formula||formulaTotalsNeedCheck)?'conferir':
     rows.some(r=>r.current!==null&&r.current!==0)?'parcial':'pendente';
   const writes=rows.filter(r=>r.current!==r.expected&&!r.formula).map(({row,label,address,expected})=>({row,label,address,cents:expected}));
@@ -134,7 +143,7 @@ function analyzeWorkbook(book,summary){
     const {row,label,address,expected}=credit;
     writes.push({kind:'credito',row,label,address,cents:expected});
   }
-  return {sheet,column,date:summary.date,status,rows,totals,writes};
+  return {sheet,column,date:summary.date,status,rows,totals,writes,sourceIssues,canTestTotals};
 }
 // Read-only comparison keeps missing cells distinct from a genuine zero.
 function comparisonLayout(book,date){
@@ -161,19 +170,20 @@ function compareValues(layout,summary,live){
     const status=current===null?'missing':current===undefined?'invalid':current===expected?'match':'different';
     return {...entry,current:current??null,expected,status};
   });
-  return {sheet:layout.sheet,column:layout.column,date:summary.date,items,
-    status:items.some(i=>i.status==='different'||i.status==='invalid')?'different':items.some(i=>i.status==='missing')?'missing':'match'};
+  return {sheet:layout.sheet,column:layout.column,date:summary.date,items,sourceIssues:summary.issues||[],
+    status:summary.issues?.length||items.some(i=>i.status==='different'||i.status==='invalid')?'different':items.some(i=>i.status==='missing')?'missing':'match'};
 }
-function validatePlannedTotals(totals){
+function validatePlannedTotals(totals,{testTotals=false}={}){
   if(!Array.isArray(totals)||totals.length!==controls.length)throw new Error('A conferência esperada dos quatro totais está incompleta.');
   for(const t of totals){
-    if(!Number.isSafeInteger(t.expected)||!Number.isSafeInteger(t.planned)||t.planned!==t.expected)
+    if(!Number.isSafeInteger(t.expected)||!Number.isSafeInteger(t.planned)||
+      (t.planned!==t.expected&&!(testTotals&&['receitas','total'].includes(t.id))))
       throw new Error('A soma prevista de '+String(t.label||t.id||'um total')+' não confere com o PDF. Nenhuma alteração foi feita.');
   }
-  return totals.map(t=>({address:String(t.address),cents:t.expected}));
+  return totals.map(t=>({address:String(t.address),cents:testTotals?t.planned:t.expected}));
 }
 function digest(buffer){return crypto.createHash('sha256').update(buffer).digest('hex');}
-async function pdfSummary(file){
+async function pdfSummary(file,options={}){
   const data=await fs.promises.readFile(file);
   if(data.length>30*1024*1024)throw new Error('PDF excede o limite de 30 MB.');
   const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -191,7 +201,7 @@ async function pdfSummary(file){
       pages.push([...lines].sort((a,b)=>b[0]-a[0]).map(([,v])=>v.sort((a,b)=>a.x-b.x).map(x=>x.s).join(' ')).join('\n'));
       page.cleanup();
     }
-    return {...parseSummary(pages.join('\n')),hash:digest(data)};
+    return {...parseSummary(pages.join('\n'),options),hash:digest(data)};
   }finally{await doc.destroy();}
 }
 function readWorkbook(buffer){return XLSX.read(buffer,{type:'buffer',cellFormula:true,cellDates:false});}
