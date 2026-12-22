@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.31",
+  "version": "0.3.32",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/daily-bank-service.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js tests/daily-offer-state.test.js tests/arrecadacao-automation.test.js tests/daily-folder-batches.test.js tests/app-update-service.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/daily-bank-service.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js tests/daily-offer-state.test.js tests/arrecadacao-automation.test.js tests/arrecadacao-save.test.js tests/daily-folder-batches.test.js tests/app-update-service.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -55,6 +55,7 @@
       "arrecadacao-reconcile.js",
       "arrecadacao-service.js",
       "arrecadacao-excel.ps1",
+      "arrecadacao-save.ps1",
       "daily-folder-batches.js"
     ],
     "win": {
@@ -82,7 +83,8 @@
     "asarUnpack": [
       "financeiro-reader.js",
       "workbook-session-worker.js",
-      "arrecadacao-excel.ps1"
+      "arrecadacao-excel.ps1",
+      "arrecadacao-save.ps1"
     ]
   }
 }

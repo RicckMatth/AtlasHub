@@ -1,6 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InputPath)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot 'arrecadacao-save.ps1')
 function Send-Event($eventData) {
     [Console]::WriteLine(($eventData | ConvertTo-Json -Compress -Depth 8))
     [Console]::Out.Flush()
@@ -14,6 +15,12 @@ function To-Cents($value) {
     return [long][Math]::Round(([double]$value * 100), 0, [MidpointRounding]::AwayFromZero)
 }
 function File-Hash($file) { return (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Assert-WorkbookAvailable($file) {
+    try {
+        $probe = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        $probe.Dispose()
+    } catch { throw ('Nao foi possivel acessar a planilha para gravacao. Feche o Excel e verifique as permissoes da pasta e do arquivo. ' + $_.Exception.Message) }
+}
 function Assert-PlannedTotals($plan) {
     if (@($plan.totals).Count -ne 4) { throw 'A conferencia dos quatro totais esta incompleta. O original foi preservado.' }
     $checked = @()
@@ -31,7 +38,7 @@ function Assert-PlannedTotals($plan) {
     return $checked
 }
 $excel = $null; $book = $null; $sheet = $null; $lockStream = $null
-$temp = $null; $lock = $null; $ownsLock = $false; $totalFormulas = @{}
+$temp = $null; $lock = $null; $ownsLock = $false; $publishing = $false; $totalFormulas = @{}
 try {
     $plan = Get-Content -LiteralPath $InputPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $checked = @(Assert-PlannedTotals $plan)
@@ -44,8 +51,7 @@ try {
     } catch { throw 'A planilha esta em uso por outra execucao ou existe uma trava de execucao anterior.' }
     if ((File-Hash $file) -ne $plan.hash) { throw 'A planilha foi alterada. Atualize a previa.' }
     # Do not replace a workbook currently open for editing.
-    $probe = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    $probe.Dispose()
+    Assert-WorkbookAvailable $file
     $temp = Join-Path $dir ('.atlas-' + [Guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($file))
     [IO.File]::Copy($file, $temp, $false)
     if ((File-Hash $temp) -ne $plan.hash) { throw 'A copia nao corresponde ao original.' }
@@ -99,25 +105,28 @@ try {
     foreach ($t in $checked) {
         Send-Event @{type='progress';stage='total';address=$t.address;cents=$t.cents;message=('Soma dos demonstrativos conferida com o PDF em ' + $t.address)}
     }
-    $book.Close($false); $book = $null
-    $excel.Quit(); $excel = $null
+    $book.Close($false)
+    if ($cell) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($cell); $cell = $null }
+    if ($sheet) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($sheet); $sheet = $null }
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($book); $book = $null
+    $excel.Quit()
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($excel); $excel = $null
     if ((File-Hash $file) -ne $plan.hash) { throw 'O original mudou durante a execucao. Nenhuma substituicao foi feita.' }
-    $probe = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    $probe.Dispose()
+    Assert-WorkbookAvailable $file
     $backupDir = Join-Path $dir 'Atlas_Backups'
-    [IO.Directory]::CreateDirectory($backupDir) | Out-Null
-    $backup = Join-Path $backupDir (([IO.Path]::GetFileNameWithoutExtension($file)) + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8) + [IO.Path]::GetExtension($file))
-    # Replace with a backup on the same volume. Fail closed if the share does not support it.
-    [IO.File]::Replace($temp, $file, $backup)
+    $publishing = $true
+    $backup = Publish-AtlasWorkbook -Source $temp -Destination $file -BackupDirectory $backupDir -ExpectedHash $plan.hash
     $temp = $null
     Send-Event @{type='result';ok=$true;backup=$backup}
 } catch {
-    Send-Event @{type='result';ok=$false;error=$_.Exception.Message}
+    $message = $_.Exception.Message
+    if ($publishing -and $temp -and [IO.File]::Exists($temp)) { $message += ' A copia preenchida foi mantida em ' + $temp + '.' }
+    Send-Event @{type='result';ok=$false;error=$message}
     exit 1
 } finally {
     if ($book) { try { $book.Close($false) } catch {} }
     if ($excel) { try { $excel.Quit() } catch {} }
-    if ($temp -and (Test-Path -LiteralPath $temp)) { try { Remove-Item -LiteralPath $temp -Force } catch {} }
+    if (!$publishing -and $temp -and (Test-Path -LiteralPath $temp)) { try { Remove-Item -LiteralPath $temp -Force } catch {} }
     if ($lockStream) { $lockStream.Dispose() }
     if ($ownsLock) { try { Remove-Item -LiteralPath $lock -Force } catch {} }
     if ($sheet) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($sheet) }

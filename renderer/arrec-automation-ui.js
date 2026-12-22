@@ -189,7 +189,7 @@
       const checkingOnly=plan?.status==='conferir';
       if(plan)drawPlan();
       $('arrec-verification').classList.remove('is-good','is-pending');$('arrec-verification').classList.add('is-bad');
-      $('arrec-verification-icon').textContent='!';$('arrec-verification-title').textContent=checkingOnly?'Conferência interrompida · totais não confirmados':'Gravação cancelada · totais não confirmados';
+      $('arrec-verification-icon').textContent='!';$('arrec-verification-title').textContent=checkingOnly?'Conferência interrompida':'Gravação não concluída';
       $('arrec-verification-detail').textContent=e.message;
       say(e.message);log(e.message);plan=null;busy(false);
       $('arrec-run').textContent='Atualize a prévia';$('arrec-run').disabled=true;
