@@ -35,7 +35,9 @@
     const icon=button.querySelector('.nav-icon'),shape=navIcons[button.dataset.page];
     if(icon&&shape)icon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+shape+'</svg>';
   });
-  function showPage(name) { if(lockedPages.has(name))return; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer'){document.querySelector('.page-wrap').scrollTop=0;window.atlasExplorer?.activate();}if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro();if(name==='arrecadacao')loadArrecadacao(); }
+  let homeEntryTimer=null;
+  function animateHomeEntry(){const home=$('page-home');if(!home||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;clearTimeout(homeEntryTimer);home.classList.remove('home-entering');void home.offsetWidth;home.classList.add('home-entering');homeEntryTimer=setTimeout(()=>home.classList.remove('home-entering'),1500);}
+  function showPage(name) { if(lockedPages.has(name))return; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='home')animateHomeEntry();if(name==='explorer'){document.querySelector('.page-wrap').scrollTop=0;window.atlasExplorer?.activate();}if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro();if(name==='arrecadacao')loadArrecadacao(); }
   let financeFiles=[],financeListVersion=0,financePreviewVersion=0,financeSelected='';
   const financePreviews=new Map(),arrecPreviews=new Map();
   function cachedPreview(cache,key,load){
@@ -229,7 +231,7 @@
   });
   function showModal(id) { $(id).hidden=false; }
   function hideModal(id) { $(id).hidden=true;if(id==='bankModal'&&queuedDailyBatch){const batch=queuedDailyBatch;queuedDailyBatch=null;setTimeout(()=>startDailyBank(batch),0);} }
-  function renderIdentity() { const name=model.profile?.displayName||'Usuário';const initials=name.slice(0,2).toUpperCase();const hour=new Date().getHours();$('greetingSalute').textContent=(hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite')+', '+name.split(' ')[0]+'!';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
+  function renderIdentity() { const profile=model.profile||{},name=String(profile.displayName||profile.name||'Usuário').trim()||'Usuário',parts=name.split(/\s+/),firstName=profile.firstName||parts[0],surname=profile.surname??parts.slice(1).join(' '),greetingName=[firstName,surname].filter(Boolean).join(' '),initials=profile.initials||((parts.length>1?parts[0][0]+parts[parts.length-1][0]:name.slice(0,2)).toUpperCase()),hour=new Date().getHours();$('greetingSalute').textContent=(hour<12?'Bom dia':hour<18?'Boa tarde':'Boa noite')+', '+greetingName+'!';$('profileName').textContent=name;$('profileInitial').textContent=initials;$('profileInitialTop').textContent=initials; }
   function renderRoots() {
     const roots=model.folders, list=$('folderList');
     if(list)list.innerHTML=roots.length?roots.map(f=>`<button class="root-chip" title="${escape(f)}" data-root="${escape(f)}"><span>▤</span>${escape(rootLabel(f))}</button>`).join(''):'Nenhuma unidade acessível';
@@ -484,6 +486,7 @@
   async function init() {
     model.profile={name:'Usuário',displayName:'Usuário',home:''};renderIdentity();
     bindEvents();
+    animateHomeEntry();
     // Resolve local profile metadata independently from network-drive discovery.
     void Promise.resolve().then(()=>window.atlas.getUserProfile()).then(profile=>{
       if(profile&&typeof profile==='object')model.profile={...model.profile,...profile,
