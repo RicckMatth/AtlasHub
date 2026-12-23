@@ -73,6 +73,11 @@ function readSessionWorkbook(file,options){
   const absolute=path.resolve(file),tag=JSON.stringify(options);
   return sessionMemo(absolute,tag,()=>request(slot(absolute),absolute,options));
 }
+async function clearWorkbookFile(file){
+  const absolute=path.resolve(file),key=canonical(absolute);
+  for(const memoKey of memo.keys())if(memoKey.split('\0')[0]===key)memo.delete(memoKey);
+  await request(slot(absolute),absolute,{dropFile:absolute});
+}
 async function clearWorkbookCache(folder){
   const root=canonical(folder);
   generations.set(root,(generations.get(root)||0)+1);
@@ -86,4 +91,4 @@ function closeWorkbookCache(){
   for(const state of workers)if(state)void state.worker.terminate();
   memo.clear();
 }
-module.exports={sessionMemo,forgetSessionMemo,readSessionWorkbook,clearWorkbookCache,closeWorkbookCache,warmWorkbooks,snapshotWorkbooks};
+module.exports={sessionMemo,forgetSessionMemo,readSessionWorkbook,clearWorkbookFile,clearWorkbookCache,closeWorkbookCache,warmWorkbooks,snapshotWorkbooks};

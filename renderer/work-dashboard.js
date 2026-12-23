@@ -156,7 +156,7 @@
   $('work-task-cancel').onclick=()=>$('work-task-dialog').close();
   $('work-task-form').onsubmit=async e=>{
     e.preventDefault();
-    try{tasks=await api.saveWorkTask({title:$('work-task-title').value,due:$('work-task-due').value,priority:$('work-task-priority').value});$('work-task-dialog').close();render();}
+    try{tasks=await api.saveWorkTask({title:$('work-task-title').value,due:$('work-task-due').value,priority:$('work-task-priority').value});$('work-task-dialog').close();render();window.dispatchEvent(new Event('atlas-tasks-changed'));}
     catch(error){alert(error.message);}
   };
   window.workDashboard={reloadTasks:()=>api.getConfig().then(c=>{tasks=c.tasks||[];render();}).catch(()=>{})};

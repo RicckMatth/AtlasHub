@@ -21,6 +21,10 @@ function preview(entry,options){
 }
 parentPort.on('message',({id,file,options})=>{
   try{
+    if(options.dropFile){
+      books.delete(options.dropFile);sources.delete(options.dropFile);
+      parentPort.postMessage({id,result:true});return;
+    }
     if(options.dropFolder){
       for(const name of new Set([...books.keys(),...sources.keys()]))if((process.platform==='win32'?require('path').dirname(name).toLowerCase():require('path').dirname(name))===options.dropFolder){books.delete(name);sources.delete(name);}
       parentPort.postMessage({id,result:true});return;

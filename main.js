@@ -10,7 +10,7 @@ function registerPdfPreviewProtocol(){
   protocol.handle('atlas-pdf',async request=>{
     const url=new URL(request.url),name=url.pathname.slice(1);
     if(url.hostname!=='viewer')return new Response('Not found',{status:404});
-    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js'],'arrec-pdf-locator.mjs':['renderer','arrec-pdf-locator.mjs'],'arrec-cards.html':['renderer','arrec-cards.html'],'arrec-cards.js':['renderer','arrec-cards.js']};
+    const local={'preview.html':['renderer','pdf-preview.html'],'preview.js':['renderer','pdf-preview.js'],'preview.css':['renderer','pdf-preview.css'],'library.html':['renderer','pdf-library.html'],'library.js':['renderer','pdf-library-ui.js'],'library.css':['renderer','pdf-library-ui.css'],'arrec.html':['renderer','arrec-pdf.html'],'arrec.js':['renderer','arrec-pdf.js'],'arrec-pdf-locator.mjs':['renderer','arrec-pdf-locator.mjs'],'arrec-cards.html':['renderer','arrec-cards.html'],'arrec-cards.js':['renderer','arrec-cards.js'],'explorer-preview.html':['renderer','explorer-preview.html'],'explorer-preview.js':['renderer','explorer-preview.js']};
     let file=local[name]?path.join(__dirname,...local[name]):'';
     if(name==='pdf.mjs'||name==='pdf.worker.mjs')file=path.join(__dirname,'node_modules','pdfjs-dist','build',name);
     const resource=name.match(/^(standard_fonts|cmaps)\/([a-zA-Z0-9_.-]+)$/);
@@ -41,6 +41,20 @@ const arrecAutomation=require('./arrecadacao-service').createArrecadacaoService(
 const accountAutomation=require('./workspace-viewer')({ipcMain,dialog,BrowserWindow,shell,clipboard,config,saveConfig,isAuthorizedFile,getPdfFolder});
 const dailyBank=require('./daily-bank-service')({ipcMain,dialog,BrowserWindow,bank:bankAutomation,config,saveConfig,getWindow:()=>mainWindow,rememberUnified:rememberUnifiedPdf,getDailyRoot});
 const {createWorkActivity}=require('./work-activity');
+const {createExplorerService,reminderDate}=require('./explorer-service');
+const {readSessionWorkbook,clearWorkbookFile}=require('./workbook-session-cache');
+const explorerWorkbookStamps=new Map();
+async function readExplorerWorkbook(file,options){
+  const stat=await fs.promises.stat(file),stamp=stat.mtimeMs+':'+stat.size;
+  const key=process.platform==='win32'?file.toLowerCase():file,previous=explorerWorkbookStamps.get(key);
+  if(previous&&previous!==stamp)await clearWorkbookFile(file);
+  explorerWorkbookStamps.set(key,stamp);
+  return readSessionWorkbook(file,options);
+}
+const explorerService=createExplorerService({authorize:target=>isAuthorizedFile(target),readWorkbook:readExplorerWorkbook});
+const explorerSearches=new Map();
+const {updateWorkspacePanel}=require('./workspace-daily-service');
+
 let workActivity=null,activityTimer=null,arrecSummaryRunning=null,arrecFingerprint='';
 function publishActivity(){
   if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('work-activity-changed',workActivity?.snapshot());
@@ -145,9 +159,27 @@ async function cloneItem(target){const source=path.resolve(String(target||''));i
 async function backupItem(target){const source=path.resolve(String(target||''));if(!isAuthorizedFile(source))throw new Error('Este item não está acessível.');const stamp=new Date().toISOString().replace(/[:.]/g,'-');const destinationRoot=path.join(app.getPath('userData'),'Backups',stamp);fs.mkdirSync(destinationRoot,{recursive:true});const destination=uniqueDestination(destinationRoot,path.basename(source));await copyPath(source,destination);return destination}
 function saveItemMetadata(payload){const target=path.resolve(String(payload?.path||''));if(!isAuthorizedFile(target))throw new Error('Este item não está acessível.');const c=config(),old=(c.itemMeta||{})[target]||{};c.itemMeta=c.itemMeta||{};c.itemMeta[target]={...old,category:String(payload?.category??old.category??''),note:String(payload?.note??old.note??''),modifiedAt:new Date().toISOString()};saveConfig(c);return c.itemMeta[target]}
 function addItemToWorkspace(payload){const c=config(),workspace=c.workspaces.find(x=>x.id===String(payload?.workspaceId||''));const item=path.resolve(String(payload?.path||''));if(!workspace)throw new Error('Escolha uma área de trabalho existente.');if(!isAuthorizedFile(item))throw new Error('Este item não está acessível.');const current=(workspace.items||workspace.folders||[]).map(x=>typeof x==='string'?{path:x,kind:fs.existsSync(x)&&fs.statSync(x).isDirectory()?'folder':'file'}:x);const kind=fs.statSync(item).isDirectory()?'folder':'file';workspace.items=[...current.filter(x=>x.path!==item),{path:item,kind}];workspace.folders=workspace.items.filter(x=>x.kind==='folder').map(x=>x.path);workspace.updatedAt=new Date().toISOString();saveConfig(c);return workspace}
-function saveNote(note){const c=config(),title=String(note?.title||'').trim(),text=String(note?.text||'').trim();if(!title||!text)throw new Error('Preencha o título e o texto da anotação.');const next={id:String(note?.id||`note-${Date.now()}`),title,text,priority:['baixa','normal','alta','urgente'].includes(note?.priority)?note.priority:'normal',notifyAt:note?.notifyAt?new Date(note.notifyAt).toISOString():null,notified:Boolean(note?.notified),updatedAt:new Date().toISOString()};const i=(c.notes||[]).findIndex(x=>x.id===next.id);c.notes=c.notes||[];if(i<0)c.notes.unshift(next);else c.notes[i]=next;saveConfig(c);return next}
+function saveNote(note){
+  const c=config(),title=String(note?.title||'').trim(),text=String(note?.text||'').trim();
+  if(!title||!text)throw new Error('Preencha o título e o texto da anotação.');
+  c.notes=c.notes||[];
+  const id=String(note?.id||randomUUID()),i=c.notes.findIndex(x=>x.id===id),old=i>=0?c.notes[i]:null;
+  const notifyAt=note?.notifyAt?new Date(note.notifyAt).toISOString():null;
+  const next={id,title,text,priority:['baixa','normal','alta','urgente'].includes(note?.priority)?note.priority:'normal',
+    notifyAt,notified:old?.notifyAt===notifyAt?Boolean(old.notified):false,updatedAt:new Date().toISOString()};
+  if(old?.filePath)next.filePath=old.filePath;
+  if(i<0)c.notes.unshift(next);else c.notes[i]=next;saveConfig(c);return next;
+}
 function deleteNote(id){const c=config();c.notes=(c.notes||[]).filter(n=>n.id!==String(id));saveConfig(c);return c.notes}
-function notifyDueNotes(){const c=config(),now=Date.now();let changed=false;for(const note of c.notes||[]){if(note.notifyAt&&!note.notified&&new Date(note.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(note.priority||'normal').toUpperCase()} · ${note.title}`,body:note.text.slice(0,240)}).show();note.notified=true;changed=true}}for(const flow of c.automations||[]){for(const node of flow.nodes||[]){const cfg=node.config||{};if(node.type==='notification'&&cfg.notifyAt&&!cfg.notified&&new Date(cfg.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(cfg.priority||'normal').toUpperCase()} · ${cfg.title||flow.name}`,body:String(cfg.text||flow.description||'').slice(0,240)}).show();cfg.notified=true;changed=true}}}if(changed)saveConfig(c)}
+function notifyDueNotes(){const c=config(),now=Date.now();let changed=false;for(const note of c.notes||[]){if(note.notifyAt&&!note.notified&&new Date(note.notifyAt).getTime()<=now){if(Notification.isSupported()){
+  const notification=new Notification({title:`${String(note.priority||'normal').toUpperCase()} · ${note.title}`,body:note.text.slice(0,240)});
+  if(note.filePath)notification.on('click',()=>{
+    if(!mainWindow||mainWindow.isDestroyed())return;
+    if(mainWindow.isMinimized())mainWindow.restore();mainWindow.show();mainWindow.focus();
+    mainWindow.webContents.send('explorer-reveal',note.filePath);
+  });
+  notification.show();
+}note.notified=true;changed=true}}for(const flow of c.automations||[]){for(const node of flow.nodes||[]){const cfg=node.config||{};if(node.type==='notification'&&cfg.notifyAt&&!cfg.notified&&new Date(cfg.notifyAt).getTime()<=now){if(Notification.isSupported())new Notification({title:`${String(cfg.priority||'normal').toUpperCase()} · ${cfg.title||flow.name}`,body:String(cfg.text||flow.description||'').slice(0,240)}).show();cfg.notified=true;changed=true}}}if(changed)saveConfig(c)}
 function createWindow(){const win=new BrowserWindow({width:1360,height:860,minWidth:1040,minHeight:680,show:false,backgroundColor:'#f4f7fb',icon:path.join(__dirname,'assets','atlas-hub.ico'),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false}});win.once('ready-to-show',()=>win.show());win.loadFile(path.join(__dirname,'renderer','index.html'));return win}
 ipcMain.handle('config',()=>config());
 ipcMain.handle('app-update-apply',async(event,version)=>{
@@ -247,6 +279,37 @@ ipcMain.handle('finance-open',async(_,name)=>{
 ipcMain.handle('open-file',async(_,file)=>{if(!isAuthorizedFile(file))throw new Error('O arquivo não está em uma pasta autorizada.');const absolute=path.resolve(String(file));const error=await shell.openPath(absolute);if(error)throw new Error(`Não foi possível abrir o arquivo: ${error}`);recordActivity(absolute,'Explorador');return true});
 ipcMain.handle('run-automation',(_,payload)=>{const c=config();const base=c.folders[0]||app.getPath('desktop');const out=path.join(base,'Atlas_Hub_Resultados');fs.mkdirSync(out,{recursive:true});const file=path.join(out,'detalhamento_'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt');fs.writeFileSync(file,'ATLAS HUB — DETALHAMENTO\n\nArquivos confirmados:\n'+payload.files.map(x=>x.path).join('\n')+'\n\nEtapa concluída em '+new Date().toLocaleString('pt-BR'),'utf8');return file});
 ipcMain.handle('work-activity-get',()=>workActivity?.snapshot()||null);
+ipcMain.handle('workspace-panel-save',(_,action,payload)=>{
+  const c=config();c.workspacePanel=updateWorkspacePanel(c.workspacePanel,action,payload,isAuthorizedFile);
+  saveConfig(c);return c.workspacePanel;
+});
+ipcMain.handle('workspace-pick',async(event,kind)=>{
+  if(!['file','folder'].includes(kind))throw new Error('Tipo inválido.');
+  const win=BrowserWindow.fromWebContents(event.sender);
+  const result=await dialog.showOpenDialog(win,{title:kind==='folder'?'Selecionar pasta':'Selecionar arquivos',
+    properties:kind==='folder'?['openDirectory']:['openFile','multiSelections']});
+  if(result.canceled)return [];
+  const c=config();c.folders=c.folders||[];const items=[];
+  for(const selected of result.filePaths){
+    const file=path.resolve(selected),stat=await fs.promises.stat(file);
+    if(kind==='folder'?!stat.isDirectory():!stat.isFile())continue;
+    if(!isAuthorizedFile(file)){const root=stat.isDirectory()?file:path.dirname(file);if(!c.folders.includes(root))c.folders.push(root);}
+    items.push({path:file,kind:stat.isDirectory()?'folder':'file'});
+  }
+  saveConfig(c);return items;
+});
+ipcMain.handle('workspace-drop',async(_,paths)=>{
+  if(!Array.isArray(paths)||paths.length>30)throw new Error('Selecione até 30 itens.');
+  const c=config();c.folders=c.folders||[];const items=[];
+  for(const selected of paths){
+    if(typeof selected!=='string'||!path.isAbsolute(selected))continue;
+    const file=path.resolve(selected),stat=await fs.promises.stat(file);
+    if(!stat.isDirectory()&&!stat.isFile())continue;
+    if(!isAuthorizedFile(file)){const root=stat.isDirectory()?file:path.dirname(file);if(!c.folders.includes(root))c.folders.push(root);}
+    items.push({path:file,kind:stat.isDirectory()?'folder':'file'});
+  }
+  saveConfig(c);return items;
+});
 ipcMain.handle('work-activity-refresh',()=>scanWorkActivity());
 ipcMain.handle('work-activity-read',(_,id)=>{const result=workActivity.acknowledge(id);publishActivity();return result;});
 ipcMain.handle('work-activity-open',async(_,target)=>{
@@ -283,6 +346,55 @@ ipcMain.handle('create-folder',(_,payload)=>createFolder(payload?.parent,payload
 ipcMain.handle('rename-item',(_,payload)=>renameItem(payload?.path,payload?.name));
 ipcMain.handle('trash-item',async(_,target)=>{const absolute=path.resolve(String(target||''));if(!isManagedCopy(absolute)||absolute===managedCopyRoot())throw new Error('Só é possível mover itens da cópia de trabalho do Atlas para a Lixeira.');if(!isAuthorizedFile(absolute))throw new Error('Este item não está em uma pasta autorizada.');await shell.trashItem(absolute);const c=config();c.favorites=(c.favorites||[]).filter(x=>x!==absolute);saveConfig(c);return true});
 ipcMain.handle('toggle-favorite',(_,target)=>toggleFavorite(target));
+ipcMain.handle('explorer-list',async(_,folder)=>{
+  const items=await explorerService.directory(folder),c=config();
+  const root=await getFinancialRoot(),reconciliation=workActivity?.snapshot().reconciliation||{};
+  const summaryRoot=root?path.join(root,ARREC_SUB,'Resumo diário de arrecadação'):'';
+  return items.map(item=>{
+    const rel=summaryRoot?path.relative(summaryRoot,item.path).split(path.sep):[];
+    const month=rel.length===2?Number(rel[0].slice(0,2)):0;
+    const status=month>=1&&month<=12?reconciliation[String(month)]?.pdfs?.find(p=>p.name===item.name)?.state:'';
+    return {...item,status:status||'',category:c.itemMeta?.[item.path]?.category||'',favorite:(c.favorites||[]).includes(item.path)};
+  });
+});
+ipcMain.handle('explorer-preview',(_,file,options)=>explorerService.preview(file,options));
+ipcMain.handle('explorer-search',async(event,folder,query)=>{
+  const key=event.sender.id;explorerSearches.get(key)?.abort();
+  const controller=new AbortController();explorerSearches.set(key,controller);
+  try{return await explorerService.search(folder,query,controller.signal);}
+  finally{if(explorerSearches.get(key)===controller)explorerSearches.delete(key);}
+});
+ipcMain.handle('explorer-create-folder',(_,parent,name)=>explorerService.createFolder(parent,name));
+ipcMain.handle('explorer-connect',async event=>{
+  const win=BrowserWindow.fromWebContents(event.sender);
+  const result=await dialog.showOpenDialog(win,{title:'Conectar pasta ao Explorador',properties:['openDirectory']});
+  if(result.canceled||!result.filePaths[0])return '';
+  const folder=path.resolve(result.filePaths[0]);if(!(await fs.promises.stat(folder)).isDirectory())throw new Error('Pasta inválida.');
+  const c=config();c.folders=[...new Set([...(c.folders||[]),folder])];saveConfig(c);return folder;
+});
+ipcMain.handle('explorer-import',async(event,parent)=>{
+  const win=BrowserWindow.fromWebContents(event.sender);
+  await explorerService.statAuthorized(parent);
+  const result=await dialog.showOpenDialog(win,{title:'Selecionar arquivos para copiar',properties:['openFile','multiSelections']});
+  return result.canceled?[]:explorerService.copySelected(parent,result.filePaths);
+});
+ipcMain.handle('explorer-reminder-save',async(_,payload)=>{
+  const {file}=await explorerService.statAuthorized(payload?.path);
+  const text=String(payload?.text||'').trim().slice(0,1000);
+  if(!text)throw new Error('Informe a descrição do lembrete.');
+  const notifyAt=reminderDate(payload?.notifyAt),c=config();
+  const existing=payload?.id?(c.notes||[]).find(n=>n.id===payload.id&&n.filePath===file):null;
+  if(payload?.id&&!existing)throw new Error('Lembrete não encontrado para este item.');
+  const next={id:existing?.id||randomUUID(),title:'Lembrete · '+path.basename(file),text,priority:'normal',notifyAt,notified:false,filePath:file,updatedAt:new Date().toISOString()};
+  c.notes=c.notes||[];c.notes=c.notes.filter(n=>n.id!==next.id);c.notes.unshift(next);saveConfig(c);return next;
+});
+ipcMain.handle('explorer-reminder-delete',(_,id)=>{
+  const c=config();c.notes=(c.notes||[]).filter(n=>!(n.id===id&&n.filePath));saveConfig(c);return true;
+});
+ipcMain.handle('explorer-favorite-remove',(_,target)=>{
+  const c=config();c.favorites=(c.favorites||[]).filter(p=>p!==target);saveConfig(c);return c.favorites;
+});
+
 ipcMain.handle('save-workspace',(_,workspace)=>saveWorkspace(workspace));
 ipcMain.handle('delete-workspace',(_,id)=>{const c=config();c.workspaces=c.workspaces.filter(x=>x.id!==id);saveConfig(c);return c.workspaces});
 ipcMain.handle('save-automation',(_,flow)=>saveAutomation(flow));

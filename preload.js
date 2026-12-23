@@ -1,4 +1,4 @@
-const {contextBridge,ipcRenderer}=require('electron');
+const {contextBridge,ipcRenderer,webUtils}=require('electron');
 contextBridge.exposeInMainWorld('atlas',{workActivity:()=>ipcRenderer.invoke('work-activity-get'),
  refreshActivity:()=>ipcRenderer.invoke('work-activity-refresh'),
  acknowledgeActivity:id=>ipcRenderer.invoke('work-activity-read',id),
@@ -6,6 +6,9 @@ contextBridge.exposeInMainWorld('atlas',{workActivity:()=>ipcRenderer.invoke('wo
  recordActivityView:(area,name,month)=>ipcRenderer.invoke('work-activity-view',area,name,month),
  onActivityChanged:fn=>ipcRenderer.on('work-activity-changed',(_,data)=>fn(data)),
  saveWorkTask:task=>ipcRenderer.invoke('work-task-save',task),
+ workspacePanelSave:(action,payload)=>ipcRenderer.invoke('workspace-panel-save',action,payload),
+ workspacePick:kind=>ipcRenderer.invoke('workspace-pick',kind),
+ workspaceDrop:files=>ipcRenderer.invoke('workspace-drop',Array.from(files).slice(0,30).map(f=>webUtils.getPathForFile(f)).filter(Boolean)),
  chooseFinancialRoot:()=>ipcRenderer.invoke('choose-financial-root'),arrecadacaoList:refresh=>ipcRenderer.invoke('arrecadacao-list',refresh),arrecadacaoPreview:(name,sheet,offset,columns)=>ipcRenderer.invoke('arrecadacao-preview',name,sheet,offset,columns),arrecadacaoOpen:name=>ipcRenderer.invoke('arrecadacao-open',name),onDailyBankPipeline:fn=>ipcRenderer.on('daily-bank-pipeline',(_,state)=>fn(state)),dailyBankStatus:()=>ipcRenderer.invoke('daily-bank-status'),checkDailyBank:()=>ipcRenderer.invoke('daily-bank-check'),setDailyBankEnabled:value=>ipcRenderer.invoke('daily-bank-enabled',value),archiveDailyBank:token=>ipcRenderer.invoke('daily-bank-archive',token),reviewEmptyDailyFolders:token=>ipcRenderer.invoke('daily-bank-delete-empty-folders',token),resolveEmptyDailyFolders:(token,confirmed)=>ipcRenderer.invoke('daily-bank-delete-empty-folders',token,confirmed),onDailyBankEmptyFolders:fn=>ipcRenderer.on('daily-bank-empty-folders',(_,token)=>fn(token)),onDailyBankStart:fn=>ipcRenderer.on('daily-bank-start',(_,data)=>fn(data)),onDailyBankStatus:fn=>ipcRenderer.on('daily-bank-status',(_,data)=>fn(data)),onAppUpdateAvailable:fn=>ipcRenderer.on('app-update-available',(_,update)=>fn(update)),onAppUpdateLaunching:fn=>ipcRenderer.on('app-update-launching',(_,update)=>fn(update)),applyAppUpdate:version=>ipcRenderer.invoke('app-update-apply',version),bindAccountViewer:workbook=>ipcRenderer.invoke('account-viewer-bind',workbook),financeList:refresh=>ipcRenderer.invoke('finance-list',refresh),financePreview:(name,sheet)=>ipcRenderer.invoke('finance-preview',name,sheet),financeOpen:name=>ipcRenderer.invoke('finance-open',name),listPdfLibrary:()=>ipcRenderer.invoke('pdf-library-list'),readPdfLibrary:name=>ipcRenderer.invoke('pdf-library-read',name),pdfLibraryWorkbooks:()=>ipcRenderer.invoke('pdf-library-workbooks'),openPdfLibrary:(name,workbook)=>ipcRenderer.invoke('pdf-library-open',name,workbook),excelDiagnostics:()=>ipcRenderer.invoke('excel-monitor-diagnostics'),configureAccountViewer:(id)=>ipcRenderer.invoke('configure-account-viewer',id),openAccountViewer:(id)=>ipcRenderer.invoke('open-account-viewer',id),accountViewerInit:()=>ipcRenderer.invoke('account-viewer-init'),accountViewerLibrary:()=>ipcRenderer.invoke('account-viewer-library'),selectLibraryPdf:(name,account)=>ipcRenderer.invoke('account-viewer-select-library-pdf',name,account),reopenCrossAnalysis:()=>ipcRenderer.invoke('reopen-cross-analysis'),changeAccountViewerPdf:account=>ipcRenderer.invoke('account-viewer-change-pdf',account),
 onAccountViewerGuide:fn=>ipcRenderer.on('account-viewer-guide',(_,data)=>fn(data)),
 onAccountViewerCopied:fn=>ipcRenderer.on('account-viewer-copied',(_,data)=>fn(data)),
@@ -25,4 +28,17 @@ contextBridge.exposeInMainWorld('arrecAutomation',{
   run:(token,testTotals=false)=>ipcRenderer.invoke('arrec-automation-run',token,testTotals),
   chooseRoot:()=>ipcRenderer.invoke('arrec-automation-root'),
   onProgress:fn=>ipcRenderer.on('arrec-automation-progress',(_,data)=>fn(data))
+});
+
+contextBridge.exposeInMainWorld('atlasExplorerApi',{
+  list:folder=>ipcRenderer.invoke('explorer-list',folder),
+  preview:(file,options)=>ipcRenderer.invoke('explorer-preview',file,options),
+  search:(folder,query)=>ipcRenderer.invoke('explorer-search',folder,query),
+  createFolder:(folder,name)=>ipcRenderer.invoke('explorer-create-folder',folder,name),
+  connect:()=>ipcRenderer.invoke('explorer-connect'),
+  importFiles:folder=>ipcRenderer.invoke('explorer-import',folder),
+  saveReminder:payload=>ipcRenderer.invoke('explorer-reminder-save',payload),
+  deleteReminder:id=>ipcRenderer.invoke('explorer-reminder-delete',id),
+  removeFavorite:file=>ipcRenderer.invoke('explorer-favorite-remove',file),
+  onReveal:fn=>ipcRenderer.on('explorer-reveal',(_,file)=>fn(file))
 });

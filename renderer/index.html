@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="update-offer.css">
   <link rel="stylesheet" href="empty-folders-ui.css">
   <link rel="stylesheet" href="work-dashboard.css">
+  <link rel="stylesheet" href="explorer.css">
+  <link rel="stylesheet" href="workspace-daily.css">
 </head>
 <body>
   <div class="app-shell">
@@ -22,9 +24,9 @@
       <div class="nav-label">TRABALHO</div>
       <nav class="main-nav" aria-label="Navegação principal">
         <button class="nav-item active" data-page="home"><span class="nav-icon">⌂</span><span>Visão geral</span></button>
-        <button class="nav-item" data-page="explorer" disabled title="Temporariamente indisponível"><span class="nav-icon">▤</span><span>Explorador</span></button>
-        <button class="nav-item" data-page="workspaces" disabled title="Temporariamente indisponível"><span class="nav-icon">▦</span><span>Áreas de trabalho</span></button>
-        <button class="nav-item" data-page="automations"><span class="nav-icon">⌘</span><span>Automações</span></button>
+        <button class="nav-item" data-page="explorer"><span class="nav-icon">▤</span><span>Explorador</span></button>
+        <button class="nav-item" data-page="workspaces"><span class="nav-icon">▦</span><span>Área de trabalho</span></button>
+        <button class="nav-item" data-page="automations" disabled title="Aba de automações desativada"><span class="nav-icon">⌘</span><span>Automações</span></button>
         <button class="nav-item" data-page="arrecadacao"><span class="nav-icon">▤</span><span>Arrecadação</span></button>
         <button class="nav-item" data-page="financeiro"><span class="nav-icon">▦</span><span>Financeiro</span></button>
         <button class="nav-item" data-page="pdfs"><span class="nav-icon">▧</span><span>Extratos diarios</span></button>
@@ -85,21 +87,76 @@
           </div>
         </section>
 
-        <section class="page" id="page-explorer">
-          <div class="page-heading"><div><span class="eyebrow">ARQUIVOS DO SEU TRABALHO</span><h1>Explorador</h1><p>Explore discos locais, pastas do perfil e unidades de rede que este Windows já disponibiliza.</p></div><button class="button button-primary" id="explorerConnect">↻ Atualizar locais</button></div>
-          <div class="explorer-panel">
-            <div class="explorer-toolbar"><button class="icon-button" id="goUp" title="Voltar uma pasta">↑</button><button class="icon-button" id="refreshFolder" title="Atualizar">↻</button><select id="rootSelect" aria-label="Disco ou pasta"></select><div class="path-display" id="currentPath"></div><button class="button button-secondary new-folder-button" id="newFolder">＋ Nova pasta</button></div>
-            <div class="explorer-tools"><label class="search-box"><span>⌕</span><input id="fileSearch" placeholder="Filtrar nesta pasta" autocomplete="off"></label><div class="view-switch"><button class="selected" aria-label="Lista">☷</button></div></div>
-            <div class="workspace-pick-bar" id="workspacePickBar" hidden><div><b id="workspacePickTitle">Adicionar itens à área</b><span>Selecione arquivos e pastas na lista; você pode navegar por várias pastas antes de incluir.</span></div><div><button class="button button-secondary" id="cancelWorkspacePick">Cancelar</button><button class="button button-primary" id="confirmWorkspacePick">Incluir seleção</button></div></div>
-            <div class="file-table-wrap"><table class="file-table"><thead><tr><th><input id="selectAllItems" type="checkbox" aria-label="Selecionar todos os itens"></th><th>Nome</th><th>Tipo</th><th>Modificado</th><th>Tamanho</th><th></th></tr></thead><tbody id="fileRows"></tbody></table><div class="empty-state" id="explorerEmpty" hidden><div class="empty-icon">▤</div><b>Esta pasta está vazia</b><span>Adicione arquivos ou navegue para outra pasta.</span></div></div>
-            <div class="explorer-foot"><span id="folderSummary">Escolha um disco ou local detectado para começar.</span><span>Unidades mapeadas e pastas acessíveis neste perfil</span></div>
+        <section class="page atlas-explorer" id="page-explorer">
+          <div class="page-heading ex-heading">
+            <div><span class="eyebrow">EXPLORADOR</span><h1>Explorador de arquivos</h1><p>Navegue, organize favoritos e programe lembretes para seus documentos.</p></div>
+            <div class="ex-heading-actions"><button class="ex-btn ex-secondary" id="ex-connect">＋ Conectar pasta</button><button class="ex-btn ex-secondary" id="ex-import">↑ Enviar arquivos</button><button class="ex-btn ex-primary" id="ex-new-folder">＋ Nova pasta</button></div>
           </div>
+          <div class="ex-toolbar">
+            <label class="ex-search"><span aria-hidden="true">⌕</span><input id="ex-search" type="search" placeholder="Buscar arquivos nesta pasta" aria-label="Buscar nesta pasta"><kbd>Ctrl K</kbd></label>
+            <label class="ex-filter">Tipo <select id="ex-filter"><option value="all">Todos</option><option value="folder">Pastas</option><option value="pdf">PDFs</option><option value="sheet">Planilhas</option><option value="other">Outros</option></select></label>
+            <div class="ex-view" aria-label="Visualização"><button id="ex-list" aria-pressed="true" title="Lista">☷</button><button id="ex-grid" aria-pressed="false" title="Grade">▦</button></div>
+            <button class="ex-btn ex-secondary" id="ex-refresh" title="Atualizar pasta">↻ Atualizar</button>
+          </div>
+          <div class="ex-path-bar"><div class="ex-breadcrumb" id="ex-crumbs" aria-label="Caminho atual"></div>
+            <button class="ex-link ex-current-favorite" id="ex-favorite-folder" disabled>☆ Favoritar pasta atual</button></div>
+          <div class="ex-layout">
+            <aside class="ex-sidebar">
+              <div class="ex-side-heading"><span class="ex-accent">★</span><b>Favoritos</b></div>
+              <div id="ex-favorites" class="ex-side-list"></div>
+              <div class="ex-side-heading"><span class="ex-accent">▤</span><b>Locais disponíveis</b></div>
+              <div id="ex-roots" class="ex-side-list"></div>
+              <div class="ex-side-heading"><span class="ex-accent">◷</span><b>Lembretes</b></div>
+              <div id="ex-reminders" class="ex-side-list"></div>
+              <div class="ex-legend"><b>Marcadores</b><span><i class="ex-dot good"></i> Conferido</span><span><i class="ex-dot bad"></i> Divergente</span><span><i class="ex-dot pending"></i> Pendente</span></div>
+            </aside>
+            <main class="ex-files">
+              <div class="ex-files-head"><div><b>Conteúdo da pasta</b><small id="ex-count">Selecione um local</small></div><button class="ex-link" id="ex-up">↑ Subir</button></div>
+              <div id="ex-list-header" class="ex-list-header"><span>Nome</span><span>Tipo</span><span>Modificado</span><span>Tamanho</span><span>Status</span></div>
+              <div id="ex-items" class="ex-items"></div>
+              <div class="ex-empty" id="ex-empty" hidden>Nenhum item encontrado nesta pasta.</div>
+              <div class="ex-selection" id="ex-selection" hidden><span id="ex-selection-count"></span><button class="ex-link" id="ex-favorite-selected">★ Favoritar</button><button class="ex-link" id="ex-clear">Limpar seleção</button></div>
+            </main>
+            <aside class="ex-detail" id="ex-detail"><div class="ex-detail-empty">Selecione um arquivo ou pasta para ver os detalhes.</div></aside>
+          </div>
+          <p class="ex-feedback" id="ex-feedback" role="status" aria-live="polite"></p>
         </section>
+        <dialog class="ex-dialog" id="ex-reminder-dialog">
+          <form id="ex-reminder-form"><div class="ex-dialog-heading"><div><span class="eyebrow">LEMBRETE LOCAL</span><h2 id="ex-reminder-title">Criar lembrete</h2></div><button type="button" class="ex-link" id="ex-reminder-close" aria-label="Fechar">×</button></div>
+            <p id="ex-reminder-file"></p><label>Descrição<textarea id="ex-reminder-text" required maxlength="1000" rows="4" placeholder="O que você precisa lembrar?"></textarea></label>
+            <label>Data e horário<input id="ex-reminder-at" type="datetime-local" required></label>
+            <p class="ex-hint">A notificação será exibida enquanto o Atlas estiver aberto.</p>
+            <p id="ex-reminder-error" class="ex-form-error" role="alert"></p>
+            <div class="ex-dialog-actions"><button type="button" class="ex-btn ex-secondary" id="ex-reminder-cancel">Cancelar</button><button class="ex-btn ex-primary" type="submit">Salvar lembrete</button></div>
+          </form>
+        </dialog>
+        <dialog class="ex-dialog" id="ex-folder-dialog"><form id="ex-folder-form">
+          <div class="ex-dialog-heading"><h2>Nova pasta</h2><button type="button" class="ex-link" id="ex-folder-close" aria-label="Fechar">×</button></div>
+          <p id="ex-folder-location"></p><label>Nome da pasta<input id="ex-folder-name" required maxlength="200"></label>
+          <p id="ex-folder-error" class="ex-form-error" role="alert"></p>
+          <div class="ex-dialog-actions"><button type="button" class="ex-btn ex-secondary" id="ex-folder-cancel">Cancelar</button><button class="ex-btn ex-primary" type="submit">Criar pasta</button></div>
+        </form></dialog>
 
-        <section class="page" id="page-workspaces">
-          <div class="page-heading"><div><span class="eyebrow">CONTEXTOS DE TRABALHO</span><h1>Áreas de trabalho</h1><p>Agrupe pastas relacionadas para abrir rapidamente o contexto de cada tarefa.</p></div><button class="button button-primary" id="newWorkspace">＋ Nova área de trabalho</button></div>
+        <section class="page workspace-daily" id="page-workspaces">
+          <div class="wd-heading"><div><span class="eyebrow">PAINEL DIÁRIO</span><h1>Minha Área de Trabalho <span>⚡</span></h1><p>Organize prioridades, arquivos e rotinas do dia.</p></div><div class="wd-actions"><button class="wd-btn primary" id="wd-new-goal">＋ Novo objetivo</button><button class="wd-btn" id="wd-customize">⚙ Personalizar área</button></div></div>
+          <div class="wd-overview">
+            <section class="wd-panel"><header><div><h2>Resumo de atividades do dia</h2><p>Objetivos e tarefas registrados</p></div></header><div id="wd-summary" class="wd-stats"></div><div class="wd-divider"></div><h3>Atividade recente</h3><div id="wd-events" class="wd-list"></div></section>
+            <section class="wd-panel"><header><div><h2>Arquivos mais utilizados</h2><p>Abertos pelo Atlas neste perfil</p></div></header><div id="wd-used" class="wd-list"></div><button class="wd-link" id="wd-explorer">Abrir Explorador →</button></section>
+            <section class="wd-panel"><header><div><h2>Favoritos e acesso rápido</h2><p>Pastas e arquivos compartilhados com o Explorador</p></div></header><div id="wd-favorites" class="wd-list"></div><button class="wd-link" id="wd-add-favorite">★ Adicionar favorito</button></section>
+          </div>
+          <section class="wd-day"><header><div><span class="eyebrow">ORGANIZAÇÃO DIÁRIA</span><h2>Objetivos do dia</h2><p id="wd-day-label"></p></div><div class="wd-actions"><button class="wd-btn" id="wd-attach">＋ Adicionar pasta/arquivo</button><button class="wd-btn primary" id="wd-new-task">＋ Nova tarefa</button></div></header>
+            <div class="wd-columns" id="wd-columns">
+              <article class="wd-column" data-wd-section="priority"><h3><span class="wd-symbol gold">▣</span> Prioridades</h3><p>Objetivos e documentos para trabalhar</p><div id="wd-priority" class="wd-list"></div><button class="wd-link" data-wd-add="priority">＋ Adicionar prioridade</button><button class="wd-drop" id="wd-drop">Arraste arquivos aqui ou clique para adicionar</button></article>
+              <article class="wd-column" data-wd-section="review"><h3><span class="wd-symbol coral">△</span> Conferências</h3><p>Divergências e itens para revisar</p><div id="wd-review" class="wd-list"></div><button class="wd-link" id="wd-review-all">Ver Arrecadação →</button></article>
+              <article class="wd-column" data-wd-section="notes"><h3><span class="wd-symbol gold">◷</span> Lembretes e notas</h3><p>Notas rápidas e tarefas do dia</p><div id="wd-notes" class="wd-list"></div><form id="wd-quick-note" class="wd-quick"><input id="wd-note-text" maxlength="160" placeholder="Escrever nota rápida…" required><button aria-label="Salvar nota">＋</button></form></article>
+              <article class="wd-column" data-wd-section="routines"><h3><span class="wd-symbol blue">⚙</span> Automações e rotinas</h3><p>Atalhos para suas rotinas salvas</p><div id="wd-routines" class="wd-list"></div></article>
+            </div><footer class="wd-progress"><span id="wd-progress-text"></span><div><i id="wd-progress-bar"></i></div></footer>
+          </section>
+          <details class="wd-areas"><summary>Áreas salvas <span>Pastas e arquivos agrupados</span></summary>
+          <div class="page-heading"><div><h2>Suas áreas de trabalho</h2><p>Reúna documentos e pastas em contextos reutilizáveis.</p></div><button class="button button-primary" id="newWorkspace">＋ Nova área de trabalho</button></div>
           <div id="workspaceCards" class="workspace-grid"></div>
           <div id="workspaceEmpty" class="empty-state large-empty" hidden><div class="empty-icon">▦</div><b>Nenhuma área de trabalho ainda</b><span>Crie uma área para reunir as pastas de um projeto ou rotina.</span><button class="button button-secondary" id="emptyCreateWorkspace">Criar primeira área</button></div>
+          </details>
         </section>
 
         <section class="page" id="page-automations">
@@ -217,7 +274,7 @@
     <div class="arrec-shell">
       <header class="arrec-head"><div class="arrec-head-brand"><span class="arrec-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 13l2 2 5-5M8 18h8"/></svg></span><div><small>ATLAS HUB · ARRECADAÇÃO</small><h2>Preenchimento diário</h2><p>Selecione o resumo e confira a coluna de destino.</p></div></div><button id="arrec-close" class="button button-secondary" aria-label="Fechar">✕</button></header>
       <div class="arrec-controls">
-        <label>Ambiente<select id="arrec-mode"><option value="test">Testes</option><option value="production">Produção</option></select></label>
+        <label>Ambiente<select id="arrec-mode"><option value="production" selected>Produção</option><option value="test">Testes</option></select></label>
         <label>Mês<select id="arrec-month"></select></label>
         <label class="arrec-book-label">Planilha<select id="arrec-book"></select></label>
         <button class="button button-secondary" id="arrec-root">Pasta de testes</button>
@@ -279,5 +336,7 @@
   <script src="arrec-automation-ui.js"></script>
   <script src="arrec-review-ui.js"></script>
   <script src="work-dashboard.js"></script>
+  <script src="explorer.js"></script>
+  <script src="workspace-daily.js"></script>
 </body>
 </html>
