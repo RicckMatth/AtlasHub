@@ -1,0 +1,26 @@
+.app-shell.app-shell-enter{animation:atlas-app-arrive .48s cubic-bezier(.2,.75,.25,1) both}
+@keyframes atlas-app-arrive{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+.work-home.home-entering>.home-heading{animation:atlas-home-card .52s cubic-bezier(.2,.75,.25,1) .02s both}
+.work-home.home-entering>.work-welcome{animation:atlas-home-hero .7s cubic-bezier(.18,.8,.24,1) .07s both}
+.work-home.home-entering>.section-heading{animation:atlas-home-card .55s cubic-bezier(.2,.75,.25,1) .15s both}
+.work-home.home-entering>.work-notice:not([hidden]){animation:atlas-home-card .55s cubic-bezier(.2,.75,.25,1) .18s both}
+.work-home.home-entering>.work-metrics{animation:atlas-home-card .58s cubic-bezier(.2,.75,.25,1) .21s both}
+.work-home.home-entering>.work-panel{animation:atlas-home-card .58s cubic-bezier(.2,.75,.25,1) .27s both}
+.work-home.home-entering>.work-columns{animation:atlas-home-card .58s cubic-bezier(.2,.75,.25,1) .33s both}
+.work-home.home-entering>.assistant-launch{animation:atlas-home-card .58s cubic-bezier(.2,.75,.25,1) .39s both}
+.home-entering .work-hero-art svg g>path{stroke-dasharray:420;stroke-dashoffset:420;animation:atlas-hero-lines .85s cubic-bezier(.35,.1,.2,1) .35s forwards}
+.home-entering .work-hero-art svg g>circle{transform-box:fill-box;transform-origin:center;animation:atlas-hero-node .45s cubic-bezier(.2,.8,.2,1) .62s both}
+.home-entering .work-hero-art svg>path{transform-box:fill-box;transform-origin:center;animation:atlas-hero-check .5s cubic-bezier(.2,.8,.2,1) .53s both}
+@keyframes atlas-home-card{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes atlas-home-hero{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes atlas-hero-lines{to{stroke-dashoffset:0}}
+@keyframes atlas-hero-node{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+@keyframes atlas-hero-check{from{opacity:0;transform:scale(.75)}to{opacity:1;transform:scale(1)}}
+
+@media(prefers-reduced-motion:reduce){
+  .app-shell.app-shell-enter{animation:none;opacity:1;transform:none}
+  .work-home.home-entering>*{animation:none!important;opacity:1;transform:none}
+  .home-entering .work-hero-art svg g>path{animation:none;stroke-dasharray:none;stroke-dashoffset:0}
+  .home-entering .work-hero-art svg g>circle,.home-entering .work-hero-art svg>path{animation:none;opacity:1;transform:none}
+}
