@@ -96,7 +96,24 @@
     showDialog(note?'Editar nota':'Nova nota','<label>Título<input id="wd-n-title" required maxlength="90" value="'+esc(note?.title||'')+'"></label>'+
       '<label>Descrição<textarea id="wd-n-text" required maxlength="1400" rows="4">'+esc(note?.text||'')+'</textarea></label>'+
       '<label>Notificar em (opcional)<input id="wd-n-date" type="datetime-local" value="'+esc(local)+'"></label>',cancel+save);
+    if(note){
+      const remove=document.createElement('button');remove.type='button';remove.className='wd-btn danger';remove.textContent='Excluir lembrete/nota';
+      remove.onclick=safe(()=>deleteNote(note));dialog.querySelector('footer').prepend(remove);
+    }
     onSubmit(async()=>{const value=$('wd-n-date').value;await api.saveNote({id:note?.id,title:$('wd-n-title').value,text:$('wd-n-text').value,priority:note?.priority||'normal',notifyAt:value?new Date(value).toISOString():null});dialog.close();await refresh();message('Nota salva.');});
+  }
+  async function deleteNote(note){
+    if(!confirm('Excluir este lembrete ou nota? O arquivo vinculado será preservado.'))return;
+    await api.deleteNote(note.id);if(dialog.open)dialog.close();await refresh();
+    await window.atlasWorkspaceRefresh?.();message('Lembrete/nota excluído.');
+  }
+  async function removeGoal(goal){
+    if(!confirm('Retirar este '+(goal.kind==='priority'?'objetivo da lista de prioridades':'objetivo de conferência')+'? Os arquivos serão preservados.'))return;
+    await update('delete',{id:goal.id});message('Objetivo retirado da lista.');
+  }
+  async function unlinkGoalFile(goal,file){
+    if(!confirm('Retirar este documento do objetivo? O arquivo original será preservado.'))return;
+    await update('save',{...goal,paths:(goal.paths||[]).filter(p=>p!==file)});message('Documento desvinculado.');
   }
   function render(){
     const panel=config.workspacePanel||{},goals=panel.goals||[],tasks=config.tasks||[],now=today();
@@ -126,13 +143,13 @@
     for(const g of [...relevant,...goals.filter(g=>g.date>now&&!g.done)]){
       const target=g.kind==='review'?review:pri;
       const buttons=[[g.done?'↶':'✓',async()=>update('toggle',{id:g.id,done:!g.done}),g.done?'Reabrir objetivo':'Concluir objetivo'],
-        ['✎',()=>goalDialog(g.kind,g),'Editar objetivo']];
+        ['✎',()=>goalDialog(g.kind,g),'Editar objetivo'],['×',()=>removeGoal(g),g.kind==='priority'?'Retirar prioridade':'Excluir objetivo']];
       target.append(item(g.title,(g.done?'Concluído':date(g.date))+(g.description?' · '+g.description:''),'check',g.done?'green':g.kind==='review'?'coral':'gold',buttons));
-      for(const p of g.paths||[])target.append(item(basename(p),'Item vinculado',fileType(p),'blue',[['↗',()=>reveal(p),'Localizar item']]));
+      for(const p of g.paths||[])target.append(item(basename(p),'Item vinculado',fileType(p),'blue',[['↗',()=>reveal(p),'Localizar item'],['×',()=>unlinkGoalFile(g,p),'Retirar documento do objetivo']]));
     }
     for(const p of issues)review.append(item(p.name,p.state==='different'?'Valores divergentes':'Revisão necessária','alert','coral',[['Conferir',()=>window.arrecReview?window.arrecReview.open({month:new Date().getMonth()+1,pdf:p.name}):go('arrecadacao')]]));
     for(const t of dailyTasks.slice(0,6))notes.append(item(t.title,t.done?'Concluída':'Tarefa · '+date(t.due),'check',t.done?'green':'gold',[['✓',async()=>{await api.saveWorkTask({...t,done:!t.done});await refresh();},t.done?'Reabrir tarefa':'Concluir tarefa']]));
-    for(const n of (config.notes||[]).slice(0,6))notes.append(item(n.title,n.notifyAt?'Lembrete · '+date(n.notifyAt)+' '+time(n.notifyAt):n.text,'note','gold',[['✎',()=>noteDialog(n),'Editar nota']]));
+    for(const n of (config.notes||[]).slice(0,6))notes.append(item(n.title,n.notifyAt?'Lembrete · '+date(n.notifyAt)+' '+time(n.notifyAt):n.text,'note','gold',[['✎',()=>noteDialog(n),'Editar nota'],['×',()=>deleteNote(n),'Excluir lembrete/nota']]));
     for(const [name,sub,page] of [['Arrecadação','Conferir PDFs e planilhas','arrecadacao'],['Extratos diários',daily?.state==='ready'?'Lote disponível':'Consultar extratos','pdfs']])routines.append(item(name,sub,'flow','blue',[['→',()=>go(page),'Abrir '+name]]));
     for(const f of (config.automations||[]).filter(f=>!f.nodes?.some(n=>n.type==='notification')).slice(0,5))routines.append(item(f.name,'Rotina salva','flow','blue',[['▶',async()=>{if(!confirm('Executar “'+f.name+'”? Os resultados serão gravados no destino configurado.'))return;const result=await api.runVisualAutomation(f);message('Rotina concluída · '+result.items+' item(ns).');},'Executar rotina']]));
     empty(pri,'Nenhuma prioridade para hoje.');empty(review,'Nenhuma divergência conhecida. Consulte Arrecadação para conferir.');empty(notes,'Nenhuma nota ou tarefa registrada.');

@@ -1,7 +1,7 @@
 (()=>{
   const $=id=>document.getElementById(id),api=window.atlasExplorerApi,atlas=window.atlas;
   if(!api||!$('page-explorer'))return;
-  const state={roots:[],favorites:[],notes:[],folder:'',items:[],selected:new Set(),focus:'',mode:'list',request:0,detail:0,started:false,reminder:null};
+  const state={roots:[],locations:[],favorites:[],notes:[],folder:'',items:[],selected:new Set(),focus:'',mode:'list',request:0,detail:0,started:false,reminder:null};
   let initialization=null;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const key=p=>String(p||'').replace(/\\/g,'/').replace(/\/$/,'').toLocaleLowerCase('pt-BR');
@@ -37,12 +37,26 @@
     const c=await atlas.getConfig();state.favorites=c.favorites||[];state.notes=c.notes||[];renderSide();
   }
   function sideButton(label,sub,kind,action,value){
-    return '<button class="ex-side-item" data-side-action="'+action+'" data-value="'+esc(value)+'">'+glyph(kind)+'<span><b>'+esc(label)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span></button>';
+    return '<button class="ex-side-item" title="'+esc(value)+'" data-side-action="'+action+'" data-value="'+esc(value)+'">'+(quickGlyph(label)||glyph(kind))+'<span><b>'+esc(label)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span></button>';
+  }
+  function quickGlyph(label){
+    const icons={
+      'Área de Trabalho':['#3d78b8','<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>'],
+      'Downloads':['#279375','<path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/>'],
+      'Documentos':['#617f9d','<path d="M6 3h9l4 4v14H6zM9 11h7m-7 4h7m-7 3h5"/>'],
+      'Imagens':['#4389c5','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m4 17 5-6 4 4 3-3 5 5"/><circle cx="16" cy="9" r="1"/>'],
+      'Músicas':['#a45f9e','<path d="M9 18V6l11-3v12M9 18a3 3 0 1 1-3-3c1 0 2 .3 3 1m11-1a3 3 0 1 1-3-3c1 0 2 .3 3 1"/>'],
+      'Vídeos':['#8566ba','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/>']};
+    const icon=icons[label];return icon?'<span class="ex-quick-icon" aria-hidden="true" style="color:'+icon[0]+'"><svg viewBox="0 0 24 24">'+icon[1]+'</svg></span>':'';
   }
   function renderSide(){
     const favorites=state.favorites;
     $('ex-favorites').innerHTML=favorites.length?favorites.map(p=>'<div class="ex-favorite-row">'+sideButton(base(p),p,favoriteKind(p),'reveal',p)+'<button class="ex-remove-favorite" data-remove-favorite="'+esc(p)+'" title="Remover favorito" aria-label="Remover favorito">×</button></div>').join(''):'<p class="ex-side-empty">Use a estrela de uma pasta ou arquivo para adicioná-lo.</p>';
-    $('ex-roots').innerHTML=state.roots.map(p=>sideButton(base(p),p,'folder','navigate',p)).join('')||'<p class="ex-side-empty">Nenhum local disponível.</p>';
+    const groupNames={quick:'Pastas pessoais',main:'Locais principais',network:'Rede'};
+    $('ex-roots').innerHTML=Object.entries(groupNames).map(([group,label])=>{
+      const locations=state.locations.filter(l=>l.group===group);
+      return locations.length?'<div class="ex-location-group">'+esc(label)+'</div>'+locations.map(l=>sideButton(l.label,'','folder','navigate',l.path)).join(''):'';
+    }).join('')||'<p class="ex-side-empty">Nenhum local disponível.</p>';
     const notes=state.notes.filter(n=>n.filePath).sort((a,b)=>String(a.notifyAt).localeCompare(String(b.notifyAt)));
     $('ex-reminders').innerHTML=notes.map(n=>sideButton(base(n.filePath),date(n.notifyAt), 'text','reminder',n.id)).join('')||'<p class="ex-side-empty">Nenhum lembrete vinculado.</p>';
   }
@@ -212,9 +226,10 @@
     if(state.started){await syncConfig();updateFolderFavorite();return;}
     state.started=true;
     initialization=(async()=>{try{
-      const [roots,c,profile]=await Promise.all([atlas.getRoots(true),atlas.getConfig(),atlas.getUserProfile()]);
-      state.roots=roots;state.favorites=c.favorites||[];state.notes=c.notes||[];renderSide();
-      const initial=c.financialRoot&&rootFor(c.financialRoot)?c.financialRoot:profile.home&&rootFor(profile.home)?profile.home:roots[0];
+      const [locations,c,profile]=await Promise.all([api.locations(),atlas.getConfig(),atlas.getUserProfile()]);
+      const roots=await atlas.getRoots();
+      state.locations=locations;state.roots=roots;state.favorites=c.favorites||[];state.notes=c.notes||[];renderSide();
+      const initial=c.financialRoot&&rootFor(c.financialRoot)?c.financialRoot:locations[0]?.path||profile.home;
       if(initial)await navigate(initial);else feedback('Conecte uma pasta para começar.');
     }catch(e){state.started=false;fail(e);}finally{initialization=null;}})();
     return initialization;
@@ -264,8 +279,8 @@
   $('ex-grid').onclick=()=>{state.mode='grid';$('ex-list').setAttribute('aria-pressed','false');$('ex-grid').setAttribute('aria-pressed','true');renderItems();};
   $('ex-up').onclick=()=>{const p=parent(state.folder);if(p&&rootFor(p))void navigate(p);};
   $('ex-favorite-folder').onclick=()=>{if(state.folder)void toggleStar({path:state.folder}).catch(fail);};
-  $('ex-refresh').onclick=async()=>{try{state.roots=await atlas.getRoots(true);await syncConfig();if(state.folder)await navigate(state.folder);else if(state.roots[0])await navigate(state.roots[0]);}catch(e){fail(e);}};
-  $('ex-connect').onclick=async()=>{try{const p=await api.connect();if(!p)return;state.roots=await atlas.getRoots(true);await syncConfig();await navigate(p);feedback('Pasta conectada.');}catch(e){fail(e);}};
+  $('ex-refresh').onclick=async()=>{try{state.locations=await api.locations(true);state.roots=await atlas.getRoots();await syncConfig();if(state.folder)await navigate(state.folder);else if(state.locations[0])await navigate(state.locations[0].path);}catch(e){fail(e);}};
+  $('ex-connect').onclick=async()=>{try{const p=await api.connect();if(!p)return;state.roots=await atlas.getRoots(true);await syncConfig();await navigate(p);feedback('Pasta conectada. Use a estrela para fixá-la nos favoritos.');}catch(e){fail(e);}};
   $('ex-import').onclick=async()=>{try{const results=await api.importFiles(state.folder);if(!results.length)return;
     await navigate(state.folder);const errors=results.filter(r=>!r.ok);feedback((results.length-errors.length)+' arquivo(s) copiado(s).'+(errors.length?' '+errors.map(r=>r.name+': '+r.error).join(' · '):''),!!errors.length);
   }catch(e){fail(e);}};

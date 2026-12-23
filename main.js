@@ -93,8 +93,56 @@ function config(){try{return {...{folders:[],learned:{},workspaces:[],automation
 function saveConfig(v){fs.mkdirSync(path.dirname(CONFIG()),{recursive:true});fs.writeFileSync(CONFIG(),JSON.stringify(v,null,2),'utf8')}
 function filesIn(folders){const out=[];const seen=new Set();function addFile(file){if(seen.has(file))return;seen.add(file);try{const stat=fs.statSync(file);out.push({name:path.basename(file),path:file,type:path.extname(file).slice(1).toLowerCase(),size:stat.size,modified:stat.mtimeMs})}catch{}}function walk(dir){let stat;try{stat=fs.statSync(dir)}catch{return}if(stat.isFile()){if(supported.has(path.extname(dir).toLowerCase()))addFile(dir);return}let entries=[];try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const entry of entries){if(entry.name.startsWith('.')||entry.name.toLowerCase()==='$recycle.bin'||entry.name.toLowerCase()==='atlas_hub_resultados')continue;const item=path.join(dir,entry.name);if(entry.isDirectory())walk(item);else if(supported.has(path.extname(entry.name).toLowerCase()))addFile(item)}}folders.forEach(walk);return out}
 function userProfile(){const home=process.env.USERPROFILE||os.homedir();return {name:path.basename(path.resolve(home)),home:path.resolve(home),displayName:path.basename(path.resolve(home))}}
-let networkShares=null,networkDiscovery=null;function discoverNetworkShares(force=false){if(process.platform!=='win32')return Promise.resolve([]);if(networkShares&&!force)return Promise.resolve(networkShares);if(networkDiscovery)return networkDiscovery;networkDiscovery=new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4' | ForEach-Object {$_.ProviderName}"],{windowsHide:true,timeout:4000,encoding:'utf8'},(_,stdout)=>{networkShares=String(stdout||'').split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('\\\\'));networkDiscovery=null;resolve(networkShares)}));return networkDiscovery}
-function accessibleRoots(){const roots=new Set();const add=value=>{if(!value)return;const absolute=path.resolve(value);try{if(fs.statSync(absolute).isDirectory()&&fs.accessSync(absolute,fs.constants.R_OK)===undefined)roots.add(absolute)}catch{}};add(os.homedir());if(process.platform==='win32'){add(DEFAULT_PDF_FOLDER);for(let code=67;code<=90;code++)add(String.fromCharCode(code)+':\\')}else{add('/');}for(const name of ['Desktop','Documents','Downloads','Pictures','Videos','Music'])add(path.join(os.homedir(),name));add(config().financialRoot);add(detectedFinancialRoot);for(const folder of config().folders||[])add(folder);for(const share of networkShares||[])add(share);add(path.join(app.getPath('userData'),'Backups'));return [...roots].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'}))}
+const {QUICK,buildExplorerLocations}=require('./explorer-locations');
+let networkShares=null,networkDiscovery=null,explorerDrives=[];
+function knownExplorerFolders(){
+  const folders={};
+  for(const [id] of QUICK){try{folders[id]=app.getPath(id);}catch{}}
+  return folders;
+}
+function discoverNetworkShares(force=false){
+  if(process.platform!=='win32')return Promise.resolve([]);
+  if(networkShares&&!force)return Promise.resolve(networkShares);
+  if(networkDiscovery)return networkDiscovery;
+  const script=[
+    "$ErrorActionPreference='SilentlyContinue'",
+    "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)",
+    "$disks=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4')",
+    "$unc=([string][char]92)+([string][char]92)",
+    "$rows=@()",
+    "foreach($d in $disks){if($d.ProviderName -and $d.ProviderName.StartsWith($unc)){$rows+=@{root=($d.DeviceID+[char]92);target=$d.ProviderName;label=$d.VolumeName}}}",
+    "foreach($d in @(Get-PSDrive -PSProvider FileSystem)){if($d.Name -match '^[A-Za-z]$' -and $d.DisplayRoot -and $d.DisplayRoot.StartsWith($unc) -and $d.Root -notin @($rows|ForEach-Object {$_.root})){$rows+=@{root=$d.Root;target=$d.DisplayRoot;label=''}}}",
+    "ConvertTo-Json -InputObject @($rows) -Compress"
+  ].join(';');
+  const encoded=Buffer.from(script,'utf16le').toString('base64');
+  networkDiscovery=new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',encoded],
+    {windowsHide:true,timeout:6000,maxBuffer:128*1024,encoding:'utf8'},(_,stdout)=>{
+      try{const rows=JSON.parse(String(stdout||'[]').replace(/^\uFEFF/,''));explorerDrives=(Array.isArray(rows)?rows:[rows]).filter(d=>d&&typeof d.root==='string'&&typeof d.target==='string');}
+      catch{explorerDrives=[];}
+      networkShares=[...new Set(explorerDrives.map(d=>d.target).filter(p=>p.startsWith('\\\\')))];
+      networkDiscovery=null;resolve(networkShares);
+    }));
+  return networkDiscovery;
+}
+async function explorerLocations(refresh=false){
+  await discoverNetworkShares(refresh);
+  let timer;
+  const financialRoot=config().financialRoot||detectedFinancialRoot||await Promise.race([
+    getFinancialRoot(),new Promise(resolve=>{timer=setTimeout(()=>resolve(''),2500);})
+  ]).finally(()=>clearTimeout(timer));
+  const systemDrive=process.platform==='win32'?(process.env.SystemDrive||'C:')+'\\':'/';
+  const locations=buildExplorerLocations({quickFolders:knownExplorerFolders(),systemDrive,drives:explorerDrives,financialRoot});
+  // A disconnected share must not block the sidebar or appear as an available location.
+  async function exists(folder){
+    let timer;try{
+      const stat=await Promise.race([fs.promises.stat(folder),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('timeout')),3000);})]);
+      return stat.isDirectory();
+    }catch{return false;}finally{clearTimeout(timer);}
+  }
+  const available=await Promise.all(locations.map(async l=>await exists(l.path)?l:null));
+  return available.filter(Boolean);
+}
+function accessibleRoots(){const roots=new Set();const add=value=>{if(!value)return;const absolute=path.resolve(value);try{if(fs.statSync(absolute).isDirectory()&&fs.accessSync(absolute,fs.constants.R_OK)===undefined)roots.add(absolute)}catch{}};add(os.homedir());if(process.platform==='win32'){add(DEFAULT_PDF_FOLDER);for(let code=67;code<=90;code++)add(String.fromCharCode(code)+':\\')}else{add('/');}for(const folder of Object.values(knownExplorerFolders()))add(folder);for(const name of ['Desktop','Documents','Downloads','Pictures','Videos','Music'])add(path.join(os.homedir(),name));add(config().financialRoot);add(detectedFinancialRoot);for(const folder of config().folders||[])add(folder);for(const share of networkShares||[])add(share);add(path.join(app.getPath('userData'),'Backups'));return [...roots].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'}))}
 function authorizedRoot(target){const absolute=path.resolve(String(target||''));const roots=accessibleRoots();for(const folder of roots){const root=path.resolve(folder);const prefix=root.endsWith(path.sep)?root:root+path.sep;if(absolute!==root&&!absolute.startsWith(prefix))continue;try{const realRoot=fs.realpathSync(root);let probe=absolute;while(!fs.existsSync(probe)){const parent=path.dirname(probe);if(parent===probe)break;probe=parent}const realProbe=fs.realpathSync(probe);const relative=path.relative(realRoot,realProbe);if(relative===''||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))return folder}catch{}}return null}
 function listDirectory(target){const root=authorizedRoot(target);if(!root)throw new Error('Esta pasta não está acessível neste perfil do Windows.');const dir=path.resolve(target);const entries=fs.readdirSync(dir,{withFileTypes:true});return entries.filter(e=>!e.name.startsWith('.')&&e.name.toLowerCase()!=='$recycle.bin').map(e=>{const full=path.join(dir,e.name);let stat;try{stat=fs.statSync(full);if(stat.isDirectory())fs.accessSync(full,fs.constants.R_OK)}catch{return null}return {name:e.name,path:full,isDirectory:stat.isDirectory(),type:stat.isDirectory()?'pasta':path.extname(e.name).slice(1).toLowerCase()||'arquivo',size:stat.size,modified:stat.mtimeMs}}).filter(Boolean).sort((a,b)=>Number(b.isDirectory)-Number(a.isDirectory)||a.name.localeCompare(b.name,'pt-BR',{numeric:true,sensitivity:'base'}))}
 function managedCopyRoot(){return path.resolve(app.getPath('userData'),'Trabalhos')}
@@ -346,6 +394,7 @@ ipcMain.handle('create-folder',(_,payload)=>createFolder(payload?.parent,payload
 ipcMain.handle('rename-item',(_,payload)=>renameItem(payload?.path,payload?.name));
 ipcMain.handle('trash-item',async(_,target)=>{const absolute=path.resolve(String(target||''));if(!isManagedCopy(absolute)||absolute===managedCopyRoot())throw new Error('Só é possível mover itens da cópia de trabalho do Atlas para a Lixeira.');if(!isAuthorizedFile(absolute))throw new Error('Este item não está em uma pasta autorizada.');await shell.trashItem(absolute);const c=config();c.favorites=(c.favorites||[]).filter(x=>x!==absolute);saveConfig(c);return true});
 ipcMain.handle('toggle-favorite',(_,target)=>toggleFavorite(target));
+ipcMain.handle('explorer-locations',(_,refresh)=>explorerLocations(Boolean(refresh)));
 ipcMain.handle('explorer-list',async(_,folder)=>{
   const items=await explorerService.directory(folder),c=config();
   const root=await getFinancialRoot(),reconciliation=workActivity?.snapshot().reconciliation||{};

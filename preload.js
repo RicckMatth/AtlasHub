@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('arrecAutomation',{
 });
 
 contextBridge.exposeInMainWorld('atlasExplorerApi',{
+  locations:(refresh=false)=>ipcRenderer.invoke('explorer-locations',refresh),
   list:folder=>ipcRenderer.invoke('explorer-list',folder),
   preview:(file,options)=>ipcRenderer.invoke('explorer-preview',file,options),
   search:(folder,query)=>ipcRenderer.invoke('explorer-search',folder,query),
