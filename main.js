@@ -94,7 +94,7 @@ function saveConfig(v){fs.mkdirSync(path.dirname(CONFIG()),{recursive:true});fs.
 function filesIn(folders){const out=[];const seen=new Set();function addFile(file){if(seen.has(file))return;seen.add(file);try{const stat=fs.statSync(file);out.push({name:path.basename(file),path:file,type:path.extname(file).slice(1).toLowerCase(),size:stat.size,modified:stat.mtimeMs})}catch{}}function walk(dir){let stat;try{stat=fs.statSync(dir)}catch{return}if(stat.isFile()){if(supported.has(path.extname(dir).toLowerCase()))addFile(dir);return}let entries=[];try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const entry of entries){if(entry.name.startsWith('.')||entry.name.toLowerCase()==='$recycle.bin'||entry.name.toLowerCase()==='atlas_hub_resultados')continue;const item=path.join(dir,entry.name);if(entry.isDirectory())walk(item);else if(supported.has(path.extname(entry.name).toLowerCase()))addFile(item)}}folders.forEach(walk);return out}
 function userProfile(){const home=process.env.USERPROFILE||os.homedir();return {name:path.basename(path.resolve(home)),home:path.resolve(home),displayName:path.basename(path.resolve(home))}}
 const {QUICK,buildExplorerLocations}=require('./explorer-locations');
-let networkShares=null,networkDiscovery=null,explorerDrives=[];
+let networkShares=null,networkDiscovery=null,explorerDrives=[],explorerNamedLocations=[];
 function knownExplorerFolders(){
   const folders={};
   for(const [id] of QUICK){try{folders[id]=app.getPath(id);}catch{}}
@@ -104,22 +104,18 @@ function discoverNetworkShares(force=false){
   if(process.platform!=='win32')return Promise.resolve([]);
   if(networkShares&&!force)return Promise.resolve(networkShares);
   if(networkDiscovery)return networkDiscovery;
-  const script=[
-    "$ErrorActionPreference='SilentlyContinue'",
-    "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)",
-    "$disks=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4')",
-    "$unc=([string][char]92)+([string][char]92)",
-    "$rows=@()",
-    "foreach($d in $disks){if($d.ProviderName -and $d.ProviderName.StartsWith($unc)){$rows+=@{root=($d.DeviceID+[char]92);target=$d.ProviderName;label=$d.VolumeName}}}",
-    "foreach($d in @(Get-PSDrive -PSProvider FileSystem)){if($d.Name -match '^[A-Za-z]$' -and $d.DisplayRoot -and $d.DisplayRoot.StartsWith($unc) -and $d.Root -notin @($rows|ForEach-Object {$_.root})){$rows+=@{root=$d.Root;target=$d.DisplayRoot;label=''}}}",
-    "ConvertTo-Json -InputObject @($rows) -Compress"
-  ].join(';');
+  let script;
+  try{script=fs.readFileSync(path.join(__dirname,'explorer-windows-locations.ps1'),'utf8');}
+  catch{networkShares=[];return Promise.resolve(networkShares);}
   const encoded=Buffer.from(script,'utf16le').toString('base64');
   networkDiscovery=new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',encoded],
-    {windowsHide:true,timeout:6000,maxBuffer:128*1024,encoding:'utf8'},(_,stdout)=>{
-      try{const rows=JSON.parse(String(stdout||'[]').replace(/^\uFEFF/,''));explorerDrives=(Array.isArray(rows)?rows:[rows]).filter(d=>d&&typeof d.root==='string'&&typeof d.target==='string');}
-      catch{explorerDrives=[];}
-      networkShares=[...new Set(explorerDrives.map(d=>d.target).filter(p=>p.startsWith('\\\\')))];
+    {windowsHide:true,timeout:15000,maxBuffer:1024*1024,encoding:'utf8'},(_,stdout)=>{
+      try{
+        const data=JSON.parse(String(stdout||'{}').replace(/^\uFEFF/,''));
+        explorerDrives=(Array.isArray(data.drives)?data.drives:[]).filter(d=>d&&typeof d.root==='string'&&typeof d.target==='string');
+        explorerNamedLocations=(Array.isArray(data.locations)?data.locations:[]).filter(d=>d&&typeof d.path==='string'&&typeof d.label==='string');
+      }catch{explorerDrives=[];explorerNamedLocations=[];}
+      networkShares=[...new Set([...explorerDrives.map(d=>d.target),...explorerNamedLocations.map(d=>d.path)].filter(p=>p.startsWith('\\\\')))];
       networkDiscovery=null;resolve(networkShares);
     }));
   return networkDiscovery;
@@ -131,7 +127,7 @@ async function explorerLocations(refresh=false){
     getFinancialRoot(),new Promise(resolve=>{timer=setTimeout(()=>resolve(''),2500);})
   ]).finally(()=>clearTimeout(timer));
   const systemDrive=process.platform==='win32'?(process.env.SystemDrive||'C:')+'\\':'/';
-  const locations=buildExplorerLocations({quickFolders:knownExplorerFolders(),systemDrive,drives:explorerDrives,financialRoot});
+  const locations=buildExplorerLocations({quickFolders:knownExplorerFolders(),systemDrive,drives:explorerDrives,networkLocations:explorerNamedLocations,financialRoot});
   // A disconnected share must not block the sidebar or appear as an available location.
   async function exists(folder){
     let timer;try{

@@ -26,12 +26,19 @@ jobs:
       - name: Validar script de gravação do Excel
         shell: pwsh
         run: |
-          foreach ($file in @('arrecadacao-excel.ps1','arrecadacao-undo.ps1','arrecadacao-undo-common.ps1','arrecadacao-read-live.ps1','excel-running.ps1')) {
+          foreach ($file in @('arrecadacao-excel.ps1','arrecadacao-undo.ps1','arrecadacao-undo-common.ps1','arrecadacao-read-live.ps1','excel-running.ps1','explorer-windows-locations.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count) { $errors | Format-List | Out-String | Write-Error; exit 1 }
           }
+      - name: Verificar descoberta de locais no Windows
+        shell: pwsh
+        run: |
+          $json = & powershell.exe -NoProfile -NonInteractive -File .\explorer-windows-locations.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar locais do Windows' }
+          $locations = $json | ConvertFrom-Json -ErrorAction Stop
+          if ($null -eq $locations.drives -or $null -eq $locations.locations) { throw 'Resposta de locais inválida' }
       - name: Executar testes
         run: npm test
       - name: Compilar EXE

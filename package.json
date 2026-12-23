@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.48",
+  "version": "0.3.49",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -64,7 +64,8 @@
       "excel-running.ps1",
       "arrecadacao-read-live.ps1",
       "workspace-daily-service.js",
-      "explorer-locations.js"
+      "explorer-locations.js",
+      "explorer-windows-locations.ps1"
     ],
     "win": {
       "icon": "assets/atlas-hub.ico"

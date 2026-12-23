@@ -55,7 +55,7 @@
     const groupNames={quick:'Pastas pessoais',main:'Locais principais',network:'Rede'};
     $('ex-roots').innerHTML=Object.entries(groupNames).map(([group,label])=>{
       const locations=state.locations.filter(l=>l.group===group);
-      return locations.length?'<div class="ex-location-group">'+esc(label)+'</div>'+locations.map(l=>sideButton(l.label,'','folder','navigate',l.path)).join(''):'';
+      return locations.length?'<div class="ex-location-group">'+esc(label)+'</div>'+locations.map(l=>sideButton(l.label,l.group==='network'?(l.detail||l.path):'','folder','navigate',l.path)).join(''):'';
     }).join('')||'<p class="ex-side-empty">Nenhum local disponível.</p>';
     const notes=state.notes.filter(n=>n.filePath).sort((a,b)=>String(a.notifyAt).localeCompare(String(b.notifyAt)));
     $('ex-reminders').innerHTML=notes.map(n=>sideButton(base(n.filePath),date(n.notifyAt), 'text','reminder',n.id)).join('')||'<p class="ex-side-empty">Nenhum lembrete vinculado.</p>';

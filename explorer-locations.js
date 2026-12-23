@@ -3,11 +3,10 @@ const QUICK=[
   ['desktop','Área de Trabalho'],['downloads','Downloads'],['documents','Documentos'],
   ['pictures','Imagens'],['music','Músicas'],['videos','Vídeos']
 ];
-function buildExplorerLocations({quickFolders={},systemDrive='',drives=[],financialRoot='',platform=process.platform}={}){
+function buildExplorerLocations({quickFolders={},systemDrive='',drives=[],networkLocations=[],financialRoot='',platform=process.platform}={}){
   const p=platform==='win32'?path.win32:path.posix;
   const normalize=value=>p.normalize(value).replace(/[\\/]+$/,'').toLowerCase()||p.sep;
-  const mappings=drives.filter(d=>d&&/^[a-z]:[\\/]?$/i.test(d.root||'')&&/^\\\\[^\\]/.test(d.target||''))
-    .sort((a,b)=>b.root.length-a.root.length);
+  const mappings=drives.filter(d=>d&&/^[a-z]:[\\/]?$/i.test(d.root||'')&&/^\\\\[^\\]/.test(d.target||''));
   function identity(value){
     let n=normalize(value);
     if(platform==='win32'){
@@ -16,20 +15,30 @@ function buildExplorerLocations({quickFolders={},systemDrive='',drives=[],financ
     }
     return n;
   }
-  const seen=new Set(),result=[];
-  function add(value,label,group){
-    if(typeof value!=='string'||!value||!p.isAbsolute(value))return;
-    const key=identity(value);if(seen.has(key))return;
-    seen.add(key);result.push({path:p.normalize(value),label,group});
+  const seen=new Map(),result=[];
+  function add(value,label,group,detail='',allowNamedAlias=false){
+    if(typeof value!=='string'||!value||!p.isAbsolute(value)||!label)return;
+    const key=identity(value),previous=seen.get(key)||[];
+    if(previous.length&&!(allowNamedAlias&&previous.every(x=>x.group==='network'&&x.label!==label)))return;
+    const location={path:p.normalize(value),label,group};
+    if(detail)location.detail=detail;
+    previous.push(location);seen.set(key,previous);result.push(location);
   }
   for(const [id,label] of QUICK)add(quickFolders[id],label,'quick');
   if(systemDrive)add(systemDrive,platform==='win32'?'Disco local ('+systemDrive.slice(0,2)+')':'Sistema','main');
   if(financialRoot)add(financialRoot,'Financeiro 2026','main');
-  // Only mapped network drives are shown. Their UNC aliases share the same identity.
+  // Explorer network shortcuts carry their own display names, even when they share a server.
+  for(const entry of networkLocations){
+    if(!entry||typeof entry.path!=='string'||typeof entry.label!=='string')continue;
+    const target=entry.path,label=entry.label.trim();
+    if(!/^\\\\[^\\]/.test(target)&&!mappings.some(d=>normalize(target)===normalize(d.root)||normalize(target).startsWith(normalize(d.root)+'\\')))continue;
+    add(target,label,'network',target,true);
+  }
+  // Shell drive names take precedence over filesystem volume labels.
   for(const d of mappings){
     const raw=String(d.label||'').trim();
-    const label=(/^(?:local(?: disk)?|disco(?: local)?)(?:\s*\(?[a-z]:?\)?)?$/i.test(raw)?'':raw)||p.basename(d.target.replace(/[\\/]+$/,''))||'Rede ('+d.root.slice(0,2)+')';
-    add(d.root,label,'network');
+    const label=raw||'Rede ('+d.root.slice(0,2)+')';
+    add(d.root,label,'network',d.target);
   }
   return result;
 }
