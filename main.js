@@ -3,6 +3,7 @@ const bankAutomation=require('./bank-automation');
 const {DEFAULT_PDF_FOLDER}=require('./pdf-library');
 const fs = require('fs'); const path = require('path'); const os = require('os'); const {execFile,spawn} = require('child_process');
 const {randomUUID}=require('crypto');
+const {rootCandidates,discoverAccessibleRoots:filterAccessibleRoots}=require('./root-discovery');
 protocol.registerSchemesAsPrivileged([{scheme:'atlas-pdf',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
 const mergePreviews=new Map();
 let mainWindow=null;
@@ -138,7 +139,17 @@ async function explorerLocations(refresh=false){
   const available=await Promise.all(locations.map(async l=>await exists(l.path)?l:null));
   return available.filter(Boolean);
 }
-function accessibleRoots(){const roots=new Set();const add=value=>{if(!value)return;const absolute=path.resolve(value);try{if(fs.statSync(absolute).isDirectory()&&fs.accessSync(absolute,fs.constants.R_OK)===undefined)roots.add(absolute)}catch{}};add(os.homedir());if(process.platform==='win32'){add(DEFAULT_PDF_FOLDER);for(let code=67;code<=90;code++)add(String.fromCharCode(code)+':\\')}else{add('/');}for(const folder of Object.values(knownExplorerFolders()))add(folder);for(const name of ['Desktop','Documents','Downloads','Pictures','Videos','Music'])add(path.join(os.homedir(),name));add(config().financialRoot);add(detectedFinancialRoot);for(const folder of config().folders||[])add(folder);for(const share of networkShares||[])add(share);add(path.join(app.getPath('userData'),'Backups'));return [...roots].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true,sensitivity:'base'}))}
+function accessibleRoots(){
+  const c=config();
+  return rootCandidates({home:os.homedir(),platform:process.platform,systemDrive:process.env.SystemDrive?process.env.SystemDrive+'\\':'',
+    mappedRoots:explorerDrives.map(d=>d.root),quickFolders:knownExplorerFolders(),financialRoot:c.financialRoot||'',
+    detectedFinancialRoot,configuredFolders:c.folders||[],networkShares:networkShares||[],
+    backups:path.join(app.getPath('userData'),'Backups')});
+}
+async function discoverAccessibleRoots(){
+  await discoverNetworkShares();
+  return filterAccessibleRoots(accessibleRoots());
+}
 function authorizedRoot(target){const absolute=path.resolve(String(target||''));const roots=accessibleRoots();for(const folder of roots){const root=path.resolve(folder);const prefix=root.endsWith(path.sep)?root:root+path.sep;if(absolute!==root&&!absolute.startsWith(prefix))continue;try{const realRoot=fs.realpathSync(root);let probe=absolute;while(!fs.existsSync(probe)){const parent=path.dirname(probe);if(parent===probe)break;probe=parent}const realProbe=fs.realpathSync(probe);const relative=path.relative(realRoot,realProbe);if(relative===''||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))return folder}catch{}}return null}
 function listDirectory(target){const root=authorizedRoot(target);if(!root)throw new Error('Esta pasta não está acessível neste perfil do Windows.');const dir=path.resolve(target);const entries=fs.readdirSync(dir,{withFileTypes:true});return entries.filter(e=>!e.name.startsWith('.')&&e.name.toLowerCase()!=='$recycle.bin').map(e=>{const full=path.join(dir,e.name);let stat;try{stat=fs.statSync(full);if(stat.isDirectory())fs.accessSync(full,fs.constants.R_OK)}catch{return null}return {name:e.name,path:full,isDirectory:stat.isDirectory(),type:stat.isDirectory()?'pasta':path.extname(e.name).slice(1).toLowerCase()||'arquivo',size:stat.size,modified:stat.mtimeMs}}).filter(Boolean).sort((a,b)=>Number(b.isDirectory)-Number(a.isDirectory)||a.name.localeCompare(b.name,'pt-BR',{numeric:true,sensitivity:'base'}))}
 function managedCopyRoot(){return path.resolve(app.getPath('userData'),'Trabalhos')}
@@ -241,7 +252,7 @@ ipcMain.handle('app-update-apply',async(event,version)=>{
   setTimeout(()=>app.quit(),500);
   return {started:true,version:candidate.version};
 });
-ipcMain.handle('roots',async(_,refresh)=>{await discoverNetworkShares(Boolean(refresh));return accessibleRoots()});
+ipcMain.handle('roots',async(_,refresh)=>{if(refresh)await discoverNetworkShares(true);return discoverAccessibleRoots()});
 ipcMain.handle('managed-copy-root',()=>managedCopyRoot());
 ipcMain.handle('is-managed-copy',(_,target)=>isManagedCopy(target));
 ipcMain.handle('clone-item',(_,target)=>cloneItem(target));
