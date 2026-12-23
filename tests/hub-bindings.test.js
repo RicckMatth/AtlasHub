@@ -18,4 +18,12 @@ test('todos os controles ligados na inicialização existem no HTML atual',()=>{
   assert.ok(init.indexOf('model.profile={name:')<init.indexOf('bindEvents();'),'perfil provisório deve aparecer antes de ligar controles');
   assert.ok(init.indexOf('renderIdentity();')<init.indexOf('getRoots()'),'perfil deve aparecer sem esperar a descoberta das pastas');
   assert.match(init,/void Promise\.resolve\(\)\.then\(\(\)=>window\.atlas\.getUserProfile\(\)\)/);
+  assert.match(source,/if\(name==='home'\)animateHomeEntry\(\)/,'a Visão geral deve animar sempre que for aberta');
+  assert.match(init,/animateHomeEntry\(\)/,'a Visão geral deve animar na abertura inicial');
+  const motion=fs.readFileSync(path.join(root,'renderer/app-motion.css'),'utf8');
+  assert.match(html,/href="app-motion\.css"/);
+  assert.match(html,/class="app-shell app-shell-enter"/);
+  assert.match(motion,/@keyframes atlas-app-arrive/);
+  assert.match(motion,/@keyframes atlas-home-hero/);
+  assert.match(motion,/prefers-reduced-motion:reduce/);
 });
