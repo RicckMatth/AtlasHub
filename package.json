@@ -1,6 +1,6 @@
 {
   "name": "atlas-hub",
-  "version": "0.3.51",
+  "version": "0.3.52",
   "description": "Hub local de trabalho, arquivos e automações do Atlas",
   "main": "main.js",
   "scripts": {
@@ -12,7 +12,7 @@
     "predist": "npm run build:monitor",
     "predist:portable": "npm run build:monitor",
     "predist:fast": "npm run build:monitor",
-    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/daily-bank-service.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js tests/daily-offer-state.test.js tests/arrecadacao-automation.test.js tests/arrecadacao-save.test.js tests/daily-folder-batches.test.js tests/app-update-service.test.js tests/work-activity.test.js tests/explorer-service.test.js tests/workspace-daily.test.js tests/explorer-locations.test.js tests/workbook-preview-style.test.js tests/hub-bindings.test.js"
+    "test": "node --test tests/recent-pdf.test.js tests/excel-guidance.test.js tests/account-order.test.js tests/cross-analysis.test.js tests/financeiro.test.js tests/daily-bank-watcher.test.js tests/daily-bank-pipeline.test.js tests/daily-bank-service.test.js tests/bank-extras.test.js tests/arrecadacao.test.js tests/workbook-session-cache.test.js tests/financial-paths.test.js tests/daily-offer-state.test.js tests/arrecadacao-automation.test.js tests/arrecadacao-save.test.js tests/daily-folder-batches.test.js tests/app-update-service.test.js tests/work-activity.test.js tests/explorer-service.test.js tests/workspace-daily.test.js tests/explorer-locations.test.js tests/workbook-preview-style.test.js tests/hub-bindings.test.js tests/root-discovery.test.js"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
@@ -28,6 +28,7 @@
     "productName": "Atlas Hub",
     "files": [
       "main.js",
+      "root-discovery.js",
       "work-activity.js",
       "explorer-service.js",
       "app-update-service.js",
