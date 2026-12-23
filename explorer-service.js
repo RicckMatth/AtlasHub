@@ -134,7 +134,8 @@ function createExplorerService({authorize,readWorkbook}){
     }
     if(kind==='sheet'&&readWorkbook){
       const sheet=typeof options.sheet==='string'?options.sheet:undefined;
-      return {kind,...await readWorkbook(file,{profile:'explorer',sheet,offset:0,columnOffset:0})};
+      const bounded=(value,max)=>Number.isInteger(value)&&value>=0&&value<=max?value:0;
+      return {kind,...await readWorkbook(file,{profile:'explorer',sheet,offset:bounded(options.offset,1048575),columnOffset:bounded(options.columnOffset,16383)})};
     }
     if(kind==='pdf'||kind==='image'){
       const limit=kind==='pdf'?40*1024*1024:12*1024*1024;

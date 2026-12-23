@@ -35,7 +35,7 @@
     const icon=button.querySelector('.nav-icon'),shape=navIcons[button.dataset.page];
     if(icon&&shape)icon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+shape+'</svg>';
   });
-  function showPage(name) { if(lockedPages.has(name))return; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer')window.atlasExplorer?.activate();if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro();if(name==='arrecadacao')loadArrecadacao(); }
+  function showPage(name) { if(lockedPages.has(name))return; document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${name}`));document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('pageLabel').textContent=pageTitles[name]||name;if(name==='explorer'){document.querySelector('.page-wrap').scrollTop=0;window.atlasExplorer?.activate();}if(name==='workspaces')renderWorkspaces();if(name==='automations')renderAutomations();if(name==='notes')renderNotes();if(name==='pdfs')openPdfLibraryPage();if(name==='financeiro')loadFinanceiro();if(name==='arrecadacao')loadArrecadacao(); }
   let financeFiles=[],financeListVersion=0,financePreviewVersion=0,financeSelected='';
   const financePreviews=new Map(),arrecPreviews=new Map();
   function cachedPreview(cache,key,load){
