@@ -481,7 +481,29 @@
     $('newAutomation').onclick=()=>createTemplate('custom');$('scheduleNotice').onclick=()=>createTemplate('notification');document.querySelectorAll('[data-context-action]').forEach(b=>b.onclick=()=>contextAction(b.dataset.contextAction));$('closeContext').onclick=closeContext;$('contextBackdrop').onclick=e=>{if(e.target.id==='contextBackdrop')closeContext()};document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>createTemplate(b.dataset.template));$('automationGuide').onclick=()=>toast('Escolha um modelo ou crie uma automação. No editor, defina origem, arquivos de entrada, tratamentos e destino; o resumo à direita acompanha a configuração.');$('flowEditor').addEventListener('change',syncFlowEditor);$('flowEditor').addEventListener('click',e=>{const mode=e.target.closest('[data-flow-mode]');if(mode)setFlowMode(mode.dataset.flowMode)});$('flowEditor').addEventListener('input',syncFlowLive);$('flowName').oninput=()=>{$('flowSummary').innerHTML=flowSummaryMarkup()};$('previewFlow').onclick=previewFlow;$('saveFlow').onclick=saveFlow;$('runFlow').onclick=runFlow;
     document.querySelector('[data-open-assistant]').onclick=()=>{$('legacyAssistant').hidden=false;$('assistantClose').focus()};$('assistantClose').onclick=()=>$('legacyAssistant').hidden=true;
   }
-  async function init() { bindEvents();try{const [c,p,roots,cloneRoot]=await Promise.all([window.atlas.getConfig(),window.atlas.getUserProfile(),window.atlas.getRoots(),window.atlas.getManagedCopyRoot()]);model.folders=[...new Set([...(roots||[]),...(c.folders||[])])];model.cloneRoot=cloneRoot;model.workspaces=c.workspaces||[];model.automations=c.automations||[];model.history=c.history||[];model.favorites=c.favorites||[];model.notes=c.notes||[];model.tasks=c.tasks||[];model.itemMeta=c.itemMeta||{};model.profile=p;model.currentFolder=p.home;state.folders=(c.folders||[]).length?c.folders:[p.home];state.learned=c.learned||{};renderIdentity();setInterval(renderIdentity,60000);renderRoots();renderHome();renderAutomations();renderNotes();}catch(e){toast(e.message||'Não foi possível iniciar o Atlas Hub.',true)} }
+  async function init() {
+    model.profile={name:'Usuário',displayName:'Usuário',home:''};renderIdentity();
+    bindEvents();
+    // Resolve local profile metadata independently from network-drive discovery.
+    void Promise.resolve().then(()=>window.atlas.getUserProfile()).then(profile=>{
+      if(profile&&typeof profile==='object')model.profile={...model.profile,...profile,
+        displayName:String(profile.displayName||profile.name||'Usuário'),home:String(profile.home||'')};
+      renderIdentity();
+      if(!model.currentFolder&&model.profile.home)model.currentFolder=model.profile.home;
+    }).catch(()=>toast('O perfil local não respondeu. O Atlas continuará carregando os arquivos.',true));
+    setInterval(renderIdentity,60000);
+    let c={};
+    try{c=await window.atlas.getConfig()||{};}catch(e){toast(e.message||'Não foi possível carregar as configurações locais.',true)}
+    const [rootsResult,cloneResult]=await Promise.allSettled([window.atlas.getRoots(),window.atlas.getManagedCopyRoot()]);
+    const roots=rootsResult.status==='fulfilled'&&Array.isArray(rootsResult.value)?rootsResult.value:[];
+    model.folders=[...new Set([...roots,...(c.folders||[])])];
+    model.cloneRoot=cloneResult.status==='fulfilled'?cloneResult.value:null;
+    model.workspaces=c.workspaces||[];model.automations=c.automations||[];model.history=c.history||[];
+    model.favorites=c.favorites||[];model.notes=c.notes||[];model.tasks=c.tasks||[];model.itemMeta=c.itemMeta||{};
+    model.currentFolder=model.profile.home||model.folders[0]||'';
+    state.folders=(c.folders||[]).length?c.folders:[model.profile.home].filter(Boolean);state.learned=c.learned||{};
+    renderRoots();renderHome();renderAutomations();renderNotes();
+  }
   window.atlasWorkspaceRefresh=async()=>{const c=await window.atlas.getConfig();model.workspaces=c.workspaces||[];model.notes=c.notes||[];model.favorites=c.favorites||[];model.automations=c.automations||[];model.tasks=c.tasks||[];renderWorkspaces();renderNotes();renderHome();};
   window.atlas.dailyBankStatus().then(dailyStatus).catch(()=>{});
   init();
