@@ -11,6 +11,13 @@ test('formata nomes de conta separados por ponto, hífen ou sublinhado',()=>{
   assert.equal(humanizeAccountName('joao_dos_santos'),'Joao dos Santos');
 });
 
+test('separa nome e sobrenome a partir de um usuário de domínio simples',()=>{
+  const profile=resolveProfileName({username:'4.ana.souza'});
+  assert.equal(profile.displayName,'Ana Souza');
+  assert.equal(profile.firstName,'Ana');
+  assert.equal(profile.surname,'Souza');
+});
+
 test('prioriza o nome fornecido pela conta do Windows e mantém sobrenomes compostos',()=>{
   const profile=resolveProfileName({home:'C:\\Users\\maria.s',username:'maria.s',fullName:'Maria das Dores Silva'});
   assert.equal(profile.displayName,'Maria das Dores Silva');
