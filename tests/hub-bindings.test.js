@@ -13,4 +13,9 @@ test('todos os controles ligados na inicialização existem no HTML atual',()=>{
   assert.match(bindings,/\$\('newNote'\)\.onclick=\(\)=>openNoteForm\(\)/);
   assert.match(bindings,/\$\('noteForm'\)\.onsubmit=saveNoteForm/);
   assert.match(bindings,/querySelector\('\[data-create-note\]'\)\.onclick=\(\)=>openNoteForm\(\)/);
+  const initStart=source.indexOf('  async function init() {'),initEnd=source.indexOf('  window.atlasWorkspaceRefresh',initStart);
+  const init=source.slice(initStart,initEnd);
+  assert.ok(init.indexOf('model.profile={name:')<init.indexOf('bindEvents();'),'perfil provisório deve aparecer antes de ligar controles');
+  assert.ok(init.indexOf('renderIdentity();')<init.indexOf('getRoots()'),'perfil deve aparecer sem esperar a descoberta das pastas');
+  assert.match(init,/void Promise\.resolve\(\)\.then\(\(\)=>window\.atlas\.getUserProfile\(\)\)/);
 });
