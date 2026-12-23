@@ -4,6 +4,7 @@ const {DEFAULT_PDF_FOLDER}=require('./pdf-library');
 const fs = require('fs'); const path = require('path'); const os = require('os'); const {execFile,spawn} = require('child_process');
 const {randomUUID}=require('crypto');
 const {rootCandidates,discoverAccessibleRoots:filterAccessibleRoots}=require('./root-discovery');
+const {resolveProfileName}=require('./profile-name');
 protocol.registerSchemesAsPrivileged([{scheme:'atlas-pdf',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
 const mergePreviews=new Map();
 let mainWindow=null;
@@ -93,7 +94,7 @@ const supported = new Set(['.xlsx','.xlsm','.xls','.xlsb','.ods','.csv','.tsv','
 function config(){try{return {...{folders:[],learned:{},workspaces:[],automations:[],favorites:[],history:[],notes:[],itemMeta:{}},...JSON.parse(fs.readFileSync(CONFIG(),'utf8'))}}catch{return {folders:[],learned:{},workspaces:[],automations:[],favorites:[],history:[],notes:[],itemMeta:{}}}}
 function saveConfig(v){fs.mkdirSync(path.dirname(CONFIG()),{recursive:true});fs.writeFileSync(CONFIG(),JSON.stringify(v,null,2),'utf8')}
 function filesIn(folders){const out=[];const seen=new Set();function addFile(file){if(seen.has(file))return;seen.add(file);try{const stat=fs.statSync(file);out.push({name:path.basename(file),path:file,type:path.extname(file).slice(1).toLowerCase(),size:stat.size,modified:stat.mtimeMs})}catch{}}function walk(dir){let stat;try{stat=fs.statSync(dir)}catch{return}if(stat.isFile()){if(supported.has(path.extname(dir).toLowerCase()))addFile(dir);return}let entries=[];try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const entry of entries){if(entry.name.startsWith('.')||entry.name.toLowerCase()==='$recycle.bin'||entry.name.toLowerCase()==='atlas_hub_resultados')continue;const item=path.join(dir,entry.name);if(entry.isDirectory())walk(item);else if(supported.has(path.extname(entry.name).toLowerCase()))addFile(item)}}folders.forEach(walk);return out}
-function userProfile(){const home=process.env.USERPROFILE||os.homedir();return {name:path.basename(path.resolve(home)),home:path.resolve(home),displayName:path.basename(path.resolve(home))}}
+function userProfile(){const home=process.env.USERPROFILE||os.homedir(),username=process.env.USERNAME||os.userInfo().username||'';return {...resolveProfileName({home,username}),home:path.resolve(home)}}
 const {QUICK,buildExplorerLocations}=require('./explorer-locations');
 let networkShares=null,networkDiscovery=null,explorerDrives=[],explorerNamedLocations=[];
 function knownExplorerFolders(){
