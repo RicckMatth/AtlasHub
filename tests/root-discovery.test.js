@@ -17,3 +17,8 @@ test('uma unidade de rede sem resposta não bloqueia os outros diretórios',asyn
   });
   assert.deepEqual(roots,['C:\\']);assert.ok(Date.now()-started<250);
 });
+
+test('raízes de unidades repetidas ignoram diferenças entre maiúsculas e minúsculas',()=>{
+  const roots=rootCandidates({platform:'win32',home:'C:\\Users\\Ana',mappedRoots:['G:\\','g:\\']});
+  assert.deepEqual(roots,['C:\\Users\\Ana','G:\\']);
+});
